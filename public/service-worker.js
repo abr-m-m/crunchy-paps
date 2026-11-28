@@ -17,11 +17,26 @@
 // guardan al PRIMER uso (no en `install`: pre-cargar `panel-*.js` costaría
 // 340 kB a cada consumidor que nunca abre el panel). Al cambiar de versión, los
 // que ya no nombra el index se podan.
-const CACHE_NAME = 'crunchy-paps-v4';
+const CACHE_NAME = 'crunchy-paps-v5';
 const ASSETS_CACHE = [
   '/icon-192.png',
   '/icon-512.png',
   '/manifest.json',
+  // ── v5, 28 nov 2026: los tres archivos del modo sin señal ───────────────
+  // ENCONTRADO AL CONSTRUIRLO, y es el fallo que lo habría dejado inservible.
+  // Estos tres no son un `/assets/` con hash (no pasan por Vite: se sirven tal
+  // cual desde `public/`), así que caían en la última rama del `fetch`:
+  // «network-first y, si falla, mira la caché». Pero esa rama NUNCA GUARDA
+  // nada, así que la caché siempre estaba vacía para ellos. Resultado: con red
+  // cargaban bien y sin red no cargaban, y `window.cpCola` quedaba `undefined`
+  // exactamente el día que hacía falta. Una cola para cuando no hay red cuyos
+  // propios archivos necesitan red es un adorno.
+  // Aquí arriba se precachean al instalar y se sirven caché primero, como los
+  // iconos. El precio: una versión nueva de estos tres no entra hasta que suba
+  // `CACHE_NAME`, que es justo lo que este comentario está haciendo.
+  '/guardado.js',
+  '/red.js',
+  '/cola.js',
 ];
 // Una sola copia de index.html para cualquier navegación a la raíz: `/?ir=armado`,
 // `/?track=…` y los UTM comparten el mismo archivo. La página sigue viendo su URL.

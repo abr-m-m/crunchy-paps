@@ -5519,6 +5519,123 @@ window._rutaDia = null;
 const RUTA_DIA_NOMBRE = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const rutaEsc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 
+// ── La libreta de la ruta, para que la ruta no se detenga (28 nov 2026) ──────
+// QUÉ SE GUARDA Y POR QUÉ TAN POCO. Lo decidió Abraham el 28 nov 2026: el
+// aparato es de la empresa y puede perderse o no volver. Lo que está en riesgo
+// no es el dinero —los cobros entran a la cuenta de Stripe de Crunchy Paps—
+// sino LA LIBRETA: a quién visitar y dónde vive.
+//
+// MEDIDO antes de decidirlo, no supuesto: `ruta_del_dia` devuelve nombre,
+// colonia y coordenadas, y NO devuelve teléfono ni dirección de calle. Así que
+// esto es el mínimo para caminar la ruta: unos 60 nombres con su punto en el
+// mapa. `reparto_del_dia` sí trae teléfono y dirección, y por eso NO se cachea
+// aquí: eso es decisión de la pieza del reparto, no de esta.
+//
+// SOLO LA RUTA DE HOY, SIN FILTROS. Cuando el dueño mira otras rutas desde la
+// computadora no se guarda nada: llenar el teléfono con las libretas de las
+// cinco rutas sería guardar cinco veces lo que hay que proteger.
+//
+// CUÁNDO SE BORRA: al caducar el privilegio de vendedor —12 h— o al cerrar su
+// sesión desde `/aparatos`, porque al volver a abrir la app el token ya no
+// vale, `intentarRestaurarSesion` lo detecta y llama a `olvidarTodo`.
+//
+// Y LO QUE ESTO NO HACE, dicho claro: quien tenga el teléfono en la mano puede
+// leer el `localStorage` aunque esté caducado. Esto no es una cerradura; es
+// guardar poco y poco tiempo. Contra un aparato robado lo que sirve es Find My
+// Device con la cuenta de Google de la empresa.
+const LIBRETA_RUTA = 'ruta-dia';
+
+function guardarLibretaRuta(r) {
+  if (!window.cpGuardado) return;
+  const exp = N.vendedorInfo && N.vendedorInfo.tokenExpira
+    ? new Date(N.vendedorInfo.tokenExpira).getTime() : 0;
+  // El que muera primero: el privilegio o las 12 h. Sin `tokenExpira` —no
+  // debería pasar— manda el plazo, nunca «para siempre».
+  const doce = Date.now() + 12 * 60 * 60 * 1000;
+  window.cpGuardado.poner(LIBRETA_RUTA, r, { hasta: (exp > 0 && exp < doce) ? exp : doce });
+}
+
+function leerLibretaRuta() {
+  if (!window.cpGuardado) return null;
+  const datos = window.cpGuardado.sacar(LIBRETA_RUTA);
+  if (!datos) return null;
+  const f = window.cpGuardado.ficha(LIBRETA_RUTA);
+  return { datos, puesto: (f && f.puesto) || null };
+}
+
+// «hace 40 minutos». Un dato viejo que no dice que es viejo es una mentira: el
+// vendedor tiene que saber que la visita que marcó su compañero hace media hora
+// no está en lo que ve.
+function hace(ms) {
+  const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
+  if (m < 1) return 'hace un momento';
+  if (m < 60) return `hace ${m} min`;
+  const h = Math.floor(m / 60);
+  return `hace ${h} h ${m % 60} min`;
+}
+
+/* Mandar una visita, con o sin señal. UNA función para los DOS llamadores
+ * —`registrarVisitaCliente` y `elegirResultadoVisita`— porque la regla 59 ya
+ * mordió aquí mismo: `piezasEnAnaquel` se añadió a uno y se olvidó en el otro,
+ * y la mitad de las visitas salían sin el dato. Si la cola estuviera en los dos
+ * sitios, uno de ellos tendría la llave mal o la fecha mal, y sería el que
+ * muerde.
+ *
+ * DOS COSAS QUE SE AÑADEN AQUÍ Y NO EN LOS LLAMADORES:
+ *   - `idempotencyKey`: sin ella, un reintento serían dos visitas. La migración
+ *     20261128000000 la hace única en `visitas`.
+ *   - `ocurrioEn`: la hora en que el vendedor estuvo ahí, no la hora en que
+ *     salió del sótano. El servidor acota la ventana y rechaza fuera de ella.
+ *
+ * Devuelve la respuesta del servidor, o `{ok:true, encolada:true}` si se guardó
+ * para mandarla luego. Lo que NUNCA devuelve es `ok:true` de algo que no está
+ * ni guardado ni mandado. */
+async function mandarVisita(pData) {
+  const llave = 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const cuerpo = Object.assign({}, pData, { idempotencyKey: llave, ocurrioEn: new Date().toISOString() });
+  try {
+    const res = await supabaseCall('POST', 'rpc/registrar_visita', { p_data: cuerpo });
+    if (res && res.ok) return res;
+    // El servidor contestó que no. No se encola: pedirlo otra vez daría lo
+    // mismo, y el motivo tiene que llegar a la pantalla (regla 11).
+    return res || { ok: false, error: 'Sin respuesta' };
+  } catch (e) {
+    if (window.cpRed && window.cpCola && window.cpRed.esFalloDeRed(e)) {
+      window.cpRed.anotarFallo(e);
+      // El token NO viaja en el cuerpo guardado: lo pone `supabaseCall` al
+      // mandarlo, así que una visita de las 11:00 enviada a las 13:00 —después
+      // de volver a entrar con el PIN— sale con el token nuevo.
+      if (window.cpCola.encolar('visita', cuerpo, llave)) {
+        if (window.pintarAvisoSinSenal) window.pintarAvisoSinSenal();
+        return { ok: true, encolada: true };
+      }
+    }
+    return { ok: false, error: (e && e.message) || 'Sin conexión' };
+  }
+}
+
+/* La parada queda marcada como visitada EN LA PANTALLA aunque la visita esté
+ * guardada sin mandar. Si no, el vendedor vería la misma parada pendiente y la
+ * visitaría dos veces: la cola no sirve de nada si la pantalla no se la cree.
+ * Se guarda también en la libreta, para que siga ahí al volver a abrir. */
+function marcarParadaVisitada(tipo, id, etiqueta) {
+  const r = window._rutaDia;
+  if (!r || !Array.isArray(r.paradas)) return;
+  let tocada = false;
+  r.paradas.forEach((p) => {
+    if (p.tipo === tipo && String(p.id) === String(id)) {
+      p.visitadaHoy = true;
+      p.etiquetaHoy = (etiqueta || '') + ' · por mandar';
+      tocada = true;
+    }
+  });
+  if (!tocada) return;
+  r.avance = r.avance || {};
+  r.avance.visitadas = (r.avance.visitadas || 0) + 1;
+  guardarLibretaRuta(r);
+  pintarRutaDia();
+}
+
 async function renderRuta() {
   const cab = document.getElementById('ruta-cabecera');
   const lista = document.getElementById('mr-paradas');
@@ -5532,9 +5649,24 @@ async function renderRuta() {
     if (sel && sel.value) payload.idRuta = Number(sel.value);
     if (fecha && fecha.value) payload.fecha = fecha.value;
   }
+  const sinFiltros = !payload.idRuta && !payload.fecha;
   let r = null;
   try { r = await supabaseCall('POST', 'rpc/ruta_del_dia', { p_data: payload }); }
   catch (e) { r = { ok: false, error: e.message }; }
+
+  // Entró: se guarda la libreta para el sótano de la próxima parada.
+  if (r && r.ok && sinFiltros) guardarLibretaRuta(r);
+
+  // No entró. Solo se echa mano de la libreta guardada SI NO HAY RED. Si hay
+  // red y la llamada falló, falló por otra cosa —sesión caducada, un error del
+  // servidor— y pintar la ruta de hace una hora taparía ese problema en vez de
+  // enseñarlo (regla 11).
+  window._rutaGuardada = null;
+  if ((!r || !r.ok) && sinFiltros && window.cpRed && !window.cpRed.hay()) {
+    const g = leerLibretaRuta();
+    if (g && g.datos && g.datos.ok) { r = g.datos; window._rutaGuardada = g.puesto; }
+  }
+
   if (!r || !r.ok) {
     cab.innerHTML = '';
     lista.innerHTML = `<div style="background:var(--gris);border-radius:14px;padding:16px;color:var(--suave2);font-size:0.86rem;">No se pudo cargar la ruta: ${rutaEsc((r && r.error) || 'sin respuesta')}</div>`;
@@ -5571,7 +5703,16 @@ function pintarRutaDia() {
   const f = new Date(r.fecha + 'T12:00:00');
   const paradas = r.paradas || [];
   const hayPendientes = paradas.some(p => !p.visitadaHoy && p.lat != null && p.lng != null);
-  cab.innerHTML = `
+  // Lo primero que se ve cuando la ruta viene de la libreta guardada. Va ARRIBA
+  // del nombre de la ruta porque cambia el significado de todo lo de abajo: el
+  // avance, las visitadas y el cierre del día son los de ese momento, no los de
+  // ahora.
+  const guardada = window._rutaGuardada ? `
+    <div role="status" style="background:#5A4A12;color:#fff;border-radius:12px;padding:10px 12px;margin-bottom:10px;font-size:0.8rem;font-weight:600;">
+      Sin señal · esta ruta es de ${rutaEsc(hace(window._rutaGuardada))}
+      <div style="font-weight:400;opacity:0.9;margin-top:2px;">Puedes levantar pedidos y registrar visitas: se mandan al volver la señal.</div>
+    </div>` : '';
+  cab.innerHTML = guardada + `
     <div style="background:var(--gris);border-radius:14px;padding:14px;margin-bottom:12px;border-left:4px solid ${rutaEsc(r.ruta.color || '#E5B312')};">
       <div style="font-family:'Archivo',sans-serif;font-size:1.1rem;color:var(--blanco);">${rutaEsc(r.ruta.nombre)}</div>
       <div style="color:var(--suave);font-size:0.78rem;margin-top:2px;">${RUTA_DIA_NOMBRE[f.getDay()]} ${f.getDate()} · ${r.ruta.vendedor ? rutaEsc(r.ruta.vendedor) : 'sin vendedor asignado'}</div>
@@ -5701,11 +5842,15 @@ window.registrarVisitaCliente = async function(id, codigo) {
       await avisar({ titulo: 'Sin ubicación no se registra la visita', cuerpo: u.error });
       return;
     }
-    const res = await supabaseCall('POST', 'rpc/registrar_visita', {
-      p_data: { idCliente: id, resultado: codigo, nota, lat: u.lat, lng: u.lng, precision: u.precision, piezasEnAnaquel: anaquel }
-    });
+    const res = await mandarVisita({ idCliente: id, resultado: codigo, nota, lat: u.lat, lng: u.lng, precision: u.precision, piezasEnAnaquel: anaquel });
     if (!res || !res.ok) {
       await avisar({ titulo: 'No se pudo registrar la visita', cuerpo: (res && res.error) || 'Sin respuesta' });
+      return;
+    }
+    if (res.encolada) {
+      cerrarHojaRuta();
+      marcarParadaVisitada('cliente', id, r.etiqueta);
+      mostrarToast('Guardada sin señal: se manda al volver la cobertura');
       return;
     }
     cerrarHojaRuta();
@@ -6105,11 +6250,21 @@ window.elegirResultadoVisita = async function(id, codigo) {
       idCliente = c.idCliente;
     }
 
-    const res = await supabaseCall('POST', 'rpc/registrar_visita', {
-      p_data: { idProspecto: id, resultado: r.codigo, nota, lat: u.lat, lng: u.lng, precision: u.precision, idCliente, piezasEnAnaquel: anaquel }
-    });
+    const res = await mandarVisita({ idProspecto: id, resultado: r.codigo, nota, lat: u.lat, lng: u.lng, precision: u.precision, idCliente, piezasEnAnaquel: anaquel });
     if (!res || !res.ok) {
       await avisar({ titulo: 'No se pudo registrar la visita', cuerpo: (res && res.error) || 'Sin respuesta' });
+      return;
+    }
+
+    // Sin señal no se sabe la distancia: la calcula el SERVIDOR, y está bien que
+    // sea él —el navegador no decide ese dato más de lo que decide un precio—.
+    // Así que el aviso de «fuera del punto» llega cuando la visita se manda, no
+    // ahora. Lo que no se puede hacer es inventarlo aquí para que la pantalla
+    // quede bonita (regla 10, la misma idea).
+    if (res.encolada) {
+      cerrarDetalleProspecto();
+      marcarParadaVisitada('prospecto', id, r.etiqueta);
+      mostrarToast('Guardada sin señal: se manda al volver la cobertura');
       return;
     }
 

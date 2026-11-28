@@ -908,6 +908,21 @@ function restaurarSesion() {
       // se conservan: siguen siendo válidos y no dependen del PIN.
       if (tipoCliente === 'vendedor') tipoCliente = 'consumidor';
       guardarSesion();   // persistir la sesión ya sin la parte de vendedor
+      // ── Modo sin señal (28 nov 2026) ───────────────────────────────────
+      // Al caer el privilegio de vendedor se borra LA LIBRETA que el modo sin
+      // señal dejó en este teléfono: los nombres, las colonias y los puntos de
+      // sus clientes y prospectos. El aparato es de la empresa y puede
+      // perderse, y lo que se lleva un teléfono robado no es el dinero —los
+      // cobros entran a Stripe— sino esa libreta.
+      //
+      // LA COLA SE EXIME, Y A PROPÓSITO. Si el vendedor guardó un pedido a las
+      // 11:50 en un sótano y el privilegio cayó antes de que volviera la red,
+      // borrarlo sería perder una venta. Vuelve a entrar con el PIN y se manda.
+      //
+      // Y NO SE TOCA `cp_session`: ahí viven el carrito y la identidad de
+      // cliente, que dura 60 días porque rehacerla cuesta un SMS. De eso se
+      // encarga `cpGuardado`, que solo borra lo que él mismo escribió.
+      if (window.cpGuardado) window.cpGuardado.olvidarTodo(['cola']);
     }
     return true;
   } catch(e) { return false; }
@@ -1138,7 +1153,15 @@ const CACHE_KEYS = {
   SECCIONES:   'cp_cache_secciones',
   VENDEDORES:  'cp_cache_vendedores',
 };
-const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutos
+// 28 nov 2026 (modo sin señal): de 5 minutos a 12 horas, y es estrictamente
+// mejor, no un relajo. Lo que decide esto es lo que pasa CUANDO CADUCA: a los 5
+// minutos sin red, `cacheGet` devolvía null y `cargarCatalogo` se caía al
+// `generarCatalogoLocal()` —un catálogo escrito a mano en el código, con
+// precios que pueden no ser los de hoy—. Así que la caché corta no daba datos
+// frescos: daba datos PEORES. Y con red no cambia nada, porque el refresco en
+// segundo plano ya trae el catálogo de verdad al segundo de abrir.
+// 12 h es lo que dura el privilegio de vendedor: su jornada.
+const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
 function cacheGet(key) {
   try {
@@ -3888,6 +3911,9 @@ Sampling, Consumo, Demo, Regalo o Merma.`
   const totalFinal = esPedidoInterno ? 0 : Math.max(0, subtotalCarrito - descuentoCupon + costoEnvio - descuentoEnvio);
 
   let rp;
+  // 28 nov 2026 (modo sin señal): el payload se guarda fuera del `try` para que
+  // el `catch` pueda ENCOLARLO. Vivía dentro con `const` y ahí no se alcanzaba.
+  let payloadEnviado = null;
   try {
     // v2.8: registrar pedido via Supabase RPC crear_pedido (atómico)
     const payload = {
@@ -3952,11 +3978,59 @@ Sampling, Consumo, Demo, Regalo o Merma.`
       })),
       puntosCanje: puntosCanjeCarrito(),
     };
+    payloadEnviado = payload;
     rp = await supabaseCall('POST', 'rpc/crear_pedido', { p_data: payload });
   } catch(e) {
     // Error de red / timeout. NO limpiar idempotency key.
     _enviandoPedido = false; clearTimeout(safetyTimer);
     btn.disabled = false; btn.textContent = 'Confirmar pedido';
+
+    // ── MODO SIN SEÑAL (28 nov 2026) ─────────────────────────────────────
+    // Hasta hoy este camino acababa en «intenta de nuevo», y en un sótano o en
+    // una bodega intentar de nuevo no es una opción: el vendedor se queda con
+    // el pedido en la cabeza y la ruta se detiene. Ahora se GUARDA y se manda
+    // solo cuando vuelva la red.
+    //
+    // QUIÉN entra aquí y por qué solo él: el VENDEDOR. Un consumidor en su casa
+    // espera ver su folio y su pantalla de gracias, y encolar en silencio sería
+    // decirle «listo» de algo que no está. Y el cobro con tarjeta (tipoPago 5)
+    // NO se puede encolar por definición: Stripe necesita red para cobrar.
+    //
+    // LO QUE HACE QUE ESTO SEA SEGURO: `idempotencyKey` viaja DENTRO del
+    // payload y `ordenes` tiene un UNIQUE en esa columna, así que si el pedido
+    // sí había entrado antes de que se cortara la red, mandarlo otra vez
+    // devuelve el que ya existe en vez de crear otro.
+    //
+    // Y UN DETALLE QUE IMPORTA: el token NO se guarda en la cola. Lo inyecta
+    // `supabaseCall` en el momento del envío, así que un pedido guardado a las
+    // 11:50 y mandado a las 13:00 —tras volver a entrar con el PIN— sale con el
+    // token nuevo. Guardarlo habría sido encolar un token caducado.
+    if (esVendedor && payloadEnviado && tipoPagoId !== 5 &&
+        window.cpRed && window.cpCola && window.cpRed.esFalloDeRed(e)) {
+      window.cpRed.anotarFallo(e);
+      const idCola = window.cpCola.encolar('pedido', payloadEnviado, idempotencyKey);
+      if (idCola) {
+        // La llave de este pedido ya vive en la cola: la siguiente venta tiene
+        // que nacer con una propia o las dos serían el mismo pedido.
+        try { sessionStorage.removeItem('cp_idem_pedido_actual'); } catch(_e) {}
+        carrito = {}; actualizarBadge();
+        try { guardarSesion(); } catch(_e) {}
+        try { cerrarCarrito(); } catch(_e) {}
+        if (window.pintarAvisoSinSenal) window.pintarAvisoSinSenal();
+        await avisar({
+          titulo: 'Guardado sin señal',
+          cuerpo: 'El pedido quedó guardado en este teléfono y se manda solo en cuanto vuelva la señal.' +
+                  SALTO + SALTO +
+                  'Sigue con tu ruta. Arriba verás cuántos quedan por mandar.',
+          boton: 'Entendido'
+        });
+        return;
+      }
+      // Si no se pudo encolar —navegación privada, almacén lleno— se cae al
+      // aviso de siempre. Decir «guardado» de algo que no se guardó sería peor
+      // que el fallo original.
+    }
+
     await avisar({
       titulo: 'No se pudo enviar el pedido',
       cuerpo: (e.message || 'Sin conexión') + SALTO + SALTO +
@@ -4526,15 +4600,111 @@ async function supabaseCall(method, path, body, opciones) {
       const shortPath = path.split('?')[0];
       perfPush(`⚡ supabase ${method} ${shortPath}: ${perfMs(ms)}`);
     }
+    // ── Modo sin señal (28 nov 2026) ──────────────────────────────────────
+    // El estado de la red se anota AQUÍ, en el único sitio por el que pasan
+    // todas las llamadas, y no en cada pantalla. Es el mismo criterio que el
+    // token de vendedor, que también se inyecta aquí por ser más de treinta
+    // puntos de llamada: treinta ediciones a mano es donde se cuela el olvido
+    // (regla 38). Y no hay sonda propia: una llamada que ya se hace contesta
+    // gratis lo que una sonda cada N segundos cobraría en batería y datos.
+    if (window.cpRed) window.cpRed.anotarExito();
     return data;
   } catch(e) {
     if (t0) {
       const ms = Math.round(performance.now() - t0);
       perfPush(`⚡ supabase ERROR: ${e.message} (${ms}ms)`, 'error');
     }
+    // `anotarFallo` ya distingue la red del servidor y se desentiende si fue el
+    // servidor, así que llamarlo en todo fallo es correcto y no da falsos
+    // «sin señal» por un 400.
+    if (window.cpRed) window.cpRed.anotarFallo(e);
     throw e;
   }
 }
+
+// ════════════════════════════════════════════════════════════════
+// MODO SIN SEÑAL — el enganche entre la cola y el servidor
+// ════════════════════════════════════════════════════════════════
+// La cola (`public/cola.js`) no sabe que existe Supabase: eso fue a propósito,
+// para que viaje tal cual a una app nativa. Aquí se le dice CÓMO se manda cada
+// tipo, y nada más.
+//
+// LA REGLA QUE HACE QUE ESTO FUNCIONE: resolver = entró; lanzar = no entró.
+// `supabaseCall` lanza cuando falla la red y RESUELVE con `{ok:false}` cuando el
+// servidor dice que no, así que aquí hay que convertir ese `{ok:false}` en una
+// excepción. Si no, la cola borraría un pedido que el servidor rechazó y nadie
+// se enteraría (regla 11: si el servidor rechaza, la app tiene que enterarse).
+function registrarEnviadoresDeCola() {
+  if (!window.cpCola) return;
+  window.cpCola.registrar('pedido', async (payload) => {
+    const r = await supabaseCall('POST', 'rpc/crear_pedido', { p_data: payload });
+    if (!r || !r.ok) throw new Error((r && (r.mensaje || r.error)) || 'rechazado');
+    return r;
+  });
+  window.cpCola.registrar('visita', async (payload) => {
+    const r = await supabaseCall('POST', 'rpc/registrar_visita', { p_data: payload });
+    if (!r || !r.ok) throw new Error((r && (r.mensaje || r.error)) || 'rechazado');
+    return r;
+  });
+}
+
+// La barra de aviso. Es lo único que el vendedor ve de todo esto, y tiene que
+// decir TRES cosas distintas sin mezclarlas: que no hay señal, cuántas cosas
+// están guardadas esperando, y si alguna fue RECHAZADA —que no es lo mismo y no
+// se arregla esperando—. Una barra que solo dijera «sin conexión» dejaría al
+// vendedor sin saber si su venta existe.
+window.pintarAvisoSinSenal = function () {
+  if (!window.cpCola || !window.cpRed) return;
+  const hayRed = window.cpRed.hay();
+  const n = window.cpCola.cuantos();
+  const rech = window.cpCola.rechazados().length;
+  let barra = document.getElementById('aviso-sin-senal');
+
+  if (hayRed && n === 0 && rech === 0) { if (barra) barra.remove(); return; }
+
+  if (!barra) {
+    barra = document.createElement('div');
+    barra.id = 'aviso-sin-senal';
+    barra.setAttribute('role', 'status');
+    barra.setAttribute('style',
+      'position:fixed;left:0;right:0;top:0;z-index:9000;padding:8px 12px;' +
+      'font-family:Inter,sans-serif;font-size:0.8rem;font-weight:600;text-align:center;' +
+      'cursor:pointer');
+    barra.addEventListener('click', () => { window.cpCola.vaciar().then(window.pintarAvisoSinSenal); });
+    document.body.appendChild(barra);
+  }
+  const rojo = rech > 0;
+  barra.style.background = rojo ? '#B3261E' : (hayRed ? '#2e5a34' : '#5A4A12');
+  barra.style.color = '#fff';
+  let txt;
+  if (rech > 0) txt = `${rech} ${rech === 1 ? 'pedido rechazado' : 'pedidos rechazados'} · toca para revisar`;
+  // La barra la ve TODO EL MUNDO, no solo el vendedor, así que sin nada
+  // guardado dice lo único cierto para los dos: que no hay conexión. «Puedes
+  // seguir trabajando» solo es verdad del vendedor y solo cuando su pedido ya
+  // está guardado; decírselo a un consumidor sería prometerle que su compra
+  // entró.
+  else if (!hayRed) txt = n > 0 ? `Sin señal · ${n} guardado${n === 1 ? '' : 's'} para mandar` : 'Sin conexión';
+  else txt = `Mandando ${n} guardado${n === 1 ? '' : 's'}…`;
+  barra.textContent = txt;
+};
+
+// El arranque del modo sin señal. Va en `load` y no antes porque los tres
+// archivos de `public/` llevan `defer`: en `load` ya están.
+window.addEventListener('load', () => {
+  // Si no cargaron —un bloqueador, un despliegue a medias— la app sigue
+  // funcionando exactamente como antes. El modo sin señal es un extra, no un
+  // requisito: que su ausencia rompa el pedido sería el peor cambio posible.
+  if (!window.cpCola || !window.cpRed) return;
+  registrarEnviadoresDeCola();
+  window.cpCola.alCambiar(() => window.pintarAvisoSinSenal());
+  window.cpRed.alCambiar(() => window.pintarAvisoSinSenal());
+  window.pintarAvisoSinSenal();
+  // Lo que quedó guardado de una sesión anterior se intenta mandar al abrir. Es
+  // el caso de verdad: el vendedor sale del sótano, cierra la app sin mirar y la
+  // abre una hora después. Si el envío necesita un token nuevo, `supabaseCall`
+  // pone el que haya en ese momento.
+  if (window.cpCola.cuantos() > 0) window.cpCola.vaciar().then(window.pintarAvisoSinSenal);
+});
 
 // ════════════════════════════════════════════════════════════════
 // Helper para cargar el catálogo COMPLETO desde Supabase

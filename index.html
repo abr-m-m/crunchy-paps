@@ -27,6 +27,15 @@
 <script src="/aparato.js" defer></script>
 <!-- La marca de agua de la app de pruebas. No hace nada en produccion. -->
 <script src="/pruebas.js" defer></script>
+<!-- Modo sin senal (28 nov 2026). Un archivo por capacidad del aparato, nunca
+     desde el codigo de la funcion: el almacen, el estado de la red y la cola de
+     lo que no se ha podido mandar. EL ORDEN IMPORTA — `cola.js` usa a los dos
+     anteriores al cargarse, y los scripts diferidos corren en orden de
+     documento. La cola va en el dato y no en el service worker a proposito:
+     un worker no existe en nativo y se tiraria entero. -->
+<script src="/guardado.js" defer></script>
+<script src="/red.js" defer></script>
+<script src="/cola.js" defer></script>
 <script>
 // 18 sep 2026: la fecha del día se calcula en hora de CDMX, no en UTC. Con toISOString() la app
 // marcaba «mañana» desde las 18:00 (gasto, jornada, caja, vigencia de cupones, mínimo de entrega).
