@@ -4660,19 +4660,47 @@ window.pintarAvisoSinSenal = function () {
   const rech = window.cpCola.rechazados().length;
   let barra = document.getElementById('aviso-sin-senal');
 
-  if (hayRed && n === 0 && rech === 0) { if (barra) barra.remove(); return; }
+  if (hayRed && n === 0 && rech === 0) {
+    if (barra) barra.remove();
+    document.body.classList.remove('con-aviso-senal');
+    return;
+  }
+  document.body.classList.add('con-aviso-senal');
 
   if (!barra) {
     barra = document.createElement('div');
     barra.id = 'aviso-sin-senal';
     barra.setAttribute('role', 'status');
+    // ABAJO, JUSTO ENCIMA DEL NAVBAR, y no arriba. Arriba era donde la puse
+    // primero, y al mirarla en pantalla el 28 nov 2026 se vio el problema: la
+    // cabecera de la app y la marca de agua de la app de pruebas la tapaban, y
+    // de «Sin conexión» solo asomaba «Sin». Una barra que avisa y no se lee es
+    // peor que ninguna, porque uno cree que avisó (regla 30: un cambio que
+    // altera lo que se ve se cierra MIRÁNDOLO).
+    //
+    // El navbar es `position:fixed; bottom:0` con `z-index:150` y su propio
+    // `env(safe-area-inset-bottom)`, así que esta se apoya encima de él y suma
+    // el mismo inset. z-index 160: por encima del navbar, por debajo de los
+    // diálogos.
     barra.setAttribute('style',
-      'position:fixed;left:0;right:0;top:0;z-index:9000;padding:8px 12px;' +
+      'position:fixed;left:0;right:0;z-index:160;padding:8px 12px;' +
       'font-family:Inter,sans-serif;font-size:0.8rem;font-weight:600;text-align:center;' +
       'cursor:pointer');
     barra.addEventListener('click', () => { window.cpCola.vaciar().then(window.pintarAvisoSinSenal); });
     document.body.appendChild(barra);
   }
+  // DÓNDE SE APOYA. Mirándolo en pantalla salieron DOS choques, uno detrás del
+  // otro: arriba la tapaban la cabecera y la marca de agua de la app de
+  // pruebas, y abajo la tapaba el banner de «Instala Crunchy Paps», que vive en
+  // `bottom:80px`. Así que se calcula: encima del navbar, y si el banner de
+  // instalar está puesto, encima de él. El banner de instalar además cede el
+  // sitio —abajo se le añadió esta barra a la lista de cosas que le hacen no
+  // salir—, igual que ya cedía ante la barra de versión nueva: una invitación
+  // puede esperar, un «sin señal» no.
+  const hayInstalar = !!document.getElementById('cp-ios-install-banner');
+  barra.style.bottom = hayInstalar
+    ? '150px'
+    : 'calc(56px + max(8px, env(safe-area-inset-bottom)))';
   const rojo = rech > 0;
   barra.style.background = rojo ? '#B3261E' : (hayRed ? '#2e5a34' : '#5A4A12');
   barra.style.color = '#fff';
@@ -6481,6 +6509,11 @@ window.addEventListener('load', () => {
     if (esAndroid && _deferredInstallPrompt) return;
     if (document.getElementById('cp-ios-install-banner')) return;
     if (document.getElementById('cp-version-nueva')) return;   // la barra de versión ocupa el mismo sitio
+    // 28 nov 2026: y la del modo sin señal, también. Visto en pantalla: el
+    // banner de instalar tapaba «Sin conexión» a medias. Una invitación a
+    // instalar puede esperar a que haya cobertura; el aviso de que un pedido
+    // está guardado sin mandar, no.
+    if (document.getElementById('aviso-sin-senal')) return;
       const banner = document.createElement('div');
       banner.id = 'cp-ios-install-banner';
       banner.style.cssText = `

@@ -1637,6 +1637,12 @@ body.ficha-abierta { overflow: hidden; }
    captura, no leyendo el codigo (regla 30). */
 body.con-banner-instalar .screen { padding-bottom: 150px; }
 
+/* La barra del modo sin senal (28 nov 2026) se apoya encima del navbar, asi que
+   mientras este, la pantalla reserva su alto. Misma cicatriz que la de arriba y
+   por la misma razon: una barra flotante tapa la ultima fila, y la ultima fila
+   de Caja era una cifra de dinero. */
+body.con-aviso-senal .screen { padding-bottom: 110px; }
+
 /* CON RATON NO HAY DEDO. La barra se desplaza desde siempre, pero
    `scrollbar-width:none` la dejaba sin ninguna manera de moverla en una
    computadora: ni barra visible, ni flechas, y la rueda vertical no mueve un

@@ -5649,7 +5649,15 @@ async function renderRuta() {
     if (sel && sel.value) payload.idRuta = Number(sel.value);
     if (fecha && fecha.value) payload.fecha = fecha.value;
   }
-  const sinFiltros = !payload.idRuta && !payload.fecha;
+  // «Mi ruta de hoy» es lo único que se guarda y lo único que se lee de la
+  // libreta. Lo que NO vale es mirar si el payload viene vacío, que es lo que
+  // puse primero y se vio fallar en pantalla el 28 nov 2026: en cuanto el dueño
+  // ve la barra de filtros, el campo de fecha se rellena solo con el día de hoy,
+  // así que `payload.fecha` SIEMPRE viene, la condición nunca se cumplía y sin
+  // señal salía «No se pudo cargar la ruta» con la libreta ahí al lado, sin
+  // usarse. Lo que de verdad distingue «mi ruta de hoy» de «estoy curioseando
+  // otra» es que no se haya elegido ruta y que el día sea hoy.
+  const sinFiltros = !payload.idRuta && (!payload.fecha || payload.fecha === fechaCDMX());
   let r = null;
   try { r = await supabaseCall('POST', 'rpc/ruta_del_dia', { p_data: payload }); }
   catch (e) { r = { ok: false, error: e.message }; }
@@ -5669,7 +5677,13 @@ async function renderRuta() {
 
   if (!r || !r.ok) {
     cab.innerHTML = '';
-    lista.innerHTML = `<div style="background:var(--gris);border-radius:14px;padding:16px;color:var(--suave2);font-size:0.86rem;">No se pudo cargar la ruta: ${rutaEsc((r && r.error) || 'sin respuesta')}</div>`;
+    // Sin señal y sin libreta —el primer día, o tras cerrar la sesión— el
+    // mensaje tiene que decir QUÉ pasa y qué hacer, no soltarle al vendedor el
+    // «Failed to fetch» de un navegador.
+    const sinSenal = window.cpRed && !window.cpRed.hay();
+    lista.innerHTML = sinSenal
+      ? `<div style="background:var(--gris);border-radius:14px;padding:16px;color:var(--suave2);font-size:0.86rem;">Sin señal y sin la ruta guardada en este teléfono. Ábrela una vez con cobertura y después podrás verla aunque la pierdas.</div>`
+      : `<div style="background:var(--gris);border-radius:14px;padding:16px;color:var(--suave2);font-size:0.86rem;">No se pudo cargar la ruta: ${rutaEsc((r && r.error) || 'sin respuesta')}</div>`;
     return;
   }
   window._rutaDia = r;
