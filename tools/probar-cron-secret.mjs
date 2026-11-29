@@ -38,16 +38,45 @@ let fallos = 0, pasos = 0;
 const ok = (c, m) => { pasos++; console.log((c ? '  ok    ' : '  FALLA ') + m); if (!c) fallos++; };
 
 // Carga el endpoint con el entorno que se le diga, desde cero.
-function cargar(secreto) {
+function cargar(secreto, conSupabase) {
   if (secreto === undefined) delete process.env.CRON_SECRET;
   else process.env.CRON_SECRET = secreto;
   // Sin variables de Supabase a propósito: quien pase la puerta choca con un
   // 500 reconocible en vez de salir a la red.
-  delete process.env.SUPABASE_URL;
-  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (conSupabase) {
+    process.env.SUPABASE_URL = 'https://de-mentira.supabase.co';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'llave-de-mentira';
+  } else {
+    delete process.env.SUPABASE_URL;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  }
   delete require.cache[require.resolve(RUTA)];
   return require(RUTA);
 }
+
+// Sustituye `fetch` y apunta a donde llamo el endpoint. `respuesta` decide que
+// contesta `sesion_es_dueno`; todo lo demas devuelve error, para que el handler
+// se pare en cuanto pase la puerta.
+function espiarFetch(respuesta) {
+  const llamadas = [];
+  globalThis.fetch = async (u) => {
+    const url = String(u);
+    llamadas.push(url);
+    if (url.includes('sesion_es_dueno')) {
+      if (respuesta === 'revienta') throw new TypeError('Failed to fetch');
+      return { ok: true, status: 200, json: async () => respuesta, text: async () => JSON.stringify(respuesta) };
+    }
+    return { ok: false, status: 500, json: async () => ({}), text: async () => '{}' };
+  };
+  return llamadas;
+}
+// La senal de haber pasado la puerta sigue siendo un 500 por variables que
+// faltan: con las de Supabase puestas, el handler llega un paso mas lejos y se
+// para en las de Twilio. Mirar si llamo a otra URL NO sirve aqui, y eso lo dijo
+// la propia prueba: fallaba diciendo que no habia entrado cuando si habia
+// entrado (regla 3, una prueba que mide el instante equivocado acusa al codigo
+// de su propio error).
+const entro = (r) => r.code === 500 && /Faltan variables/i.test((r.cuerpo && r.cuerpo.error) || '');
 
 // Un req/res de mentira con lo justo que el handler toca.
 async function llamar(handler, { headers = {}, url = '/api/recordatorios-pago', metodo = 'GET' } = {}) {
@@ -119,6 +148,47 @@ console.log('\n=== 3. La dirección ya NO es una puerta ===');
   const cron = await llamar(h, { headers: { authorization: 'Bearer ' + SECRETO } });
   ok(paso(cron), 'el cron de Vercel, que llama sin query y con Bearer, sigue entrando');
 }
+
+console.log('=== 4. La sesion del dueno abre, y nada mas ===');
+{
+  // 28 nov 2026: se quito la contrasena compartida y entra la sesion que ya
+  // tiene. Lo que NO se quito es la puerta, y esto lo vigila.
+  const fetchReal = globalThis.fetch;
+
+  let h = cargar(SECRETO, true);
+  let ll = espiarFetch(true);                       // sesion_es_dueno dice: si
+  let r = await llamar(h, { headers: { authorization: 'Bearer token-de-sesion-del-dueno' } });
+  ok(entro(r), 'con una sesion de dueno valida, entra (sin teclear ninguna contrasena): ' + (r.cuerpo && r.cuerpo.error));
+  ok(ll.some((u) => u.includes('sesion_es_dueno')), 'y lo pregunta a la base, no se lo cree del cliente');
+
+  h = cargar(SECRETO, true);
+  ll = espiarFetch(false);                          // no es el dueno
+  r = await llamar(h, { headers: { authorization: 'Bearer token-de-alguien-mas' } });
+  ok(r.code === 401, 'una sesion que NO es del dueno -> ' + r.code);
+
+  h = cargar(SECRETO, true);
+  ll = espiarFetch(null);                           // respuesta rara
+  r = await llamar(h, { headers: { authorization: 'Bearer token-raro' } });
+  ok(r.code === 401, 'una respuesta que no es `true` tampoco abre');
+
+  // LO QUE MAS IMPORTA DE ESTA SECCION: si no se puede preguntar, NO se abre.
+  // Un error de red no es un permiso, y es justo donde un `try/catch` perezoso
+  // convierte una caida en una puerta abierta.
+  h = cargar(SECRETO, true);
+  ll = espiarFetch('revienta');
+  r = await llamar(h, { headers: { authorization: 'Bearer token-de-sesion-del-dueno' } });
+  ok(r.code === 401, 'si la base no contesta, se CIERRA - un error de red no es un permiso');
+
+  // Y el cron sigue entrando sin preguntarle nada a la base.
+  h = cargar(SECRETO, true);
+  ll = espiarFetch(false);
+  r = await llamar(h, { headers: { authorization: 'Bearer ' + SECRETO } });
+  ok(entro(r) && !ll.some((u) => u.includes('sesion_es_dueno')),
+    'el cron entra con su secreto y NI SIQUIERA pregunta a la base (se comprueba primero, es gratis)');
+
+  globalThis.fetch = fetchReal;
+}
+
 
 console.log(`\n${fallos === 0 ? 'TODO BIEN' : 'HAY FALLOS'}: ${pasos - fallos} de ${pasos} comprobaciones.\n`);
 process.exit(fallos === 0 ? 0 : 1);

@@ -1460,35 +1460,39 @@ window.descargarInformePDF = function() {
 // cuela el olvido, y el que se olvida es el que muerde (regla 59, la misma de
 // `piezasEnAnaquel` en las visitas). Ahora el secreto se pone en un solo
 // lugar, como el token de vendedor en `supabaseCall`.
-function pedirRecordatorios(secret, params, opciones) {
+function pedirRecordatorios(params, opciones) {
   const o = opciones || {};
   const url = '/api/recordatorios-pago?' + (params ? params + '&' : '') + 't=' + Date.now();
   return fetch(url, Object.assign({}, o, {
-    headers: Object.assign({}, o.headers || {}, { 'Authorization': 'Bearer ' + secret })
+    headers: Object.assign({}, o.headers || {}, { 'Authorization': 'Bearer ' + tokenDelDueno() })
   }));
 }
 
-function cronSecret() {
-  let s = '';
-  try { s = localStorage.getItem('cp_cron_secret') || ''; } catch(e) {}
-  if (!s) {
-    s = (prompt('Clave de recordatorios (CRON_SECRET):') || '').trim();
-    if (s) { try { localStorage.setItem('cp_cron_secret', s); } catch(e) {} }
-  }
-  return s;
+// 28 nov 2026. Antes esto abria un `prompt()` pidiendo el CRON_SECRET y lo
+// guardaba en `localStorage`. Abraham: «quitemos la exigencia de esa
+// contraseña». Lo que sobraba era la CONTRASEÑA, no la puerta: ahora se manda
+// la sesion de vendedor que ya tiene —la misma del PIN que abre las siete
+// consolas— y el servidor la valida contra la base con `sesion_es_dueno`.
+//
+// Era la unica pantalla del panel con un secreto COMPARTIDO: no caducaba, no
+// se podia revocar a una sola persona, y vivia en texto plano en el navegador
+// de cada quien. Una sesion caduca a las 12 h y se cierra desde /aparatos.
+function tokenDelDueno() {
+  // De paso se barre el secreto viejo de los navegadores donde quedo. Es un
+  // secreto que ya no sirve para nada aqui, pero sigue siendo un secreto.
+  try { localStorage.removeItem('cp_cron_secret'); } catch (e) {}
+  return (N.vendedorInfo && N.vendedorInfo.token) || '';
 }
 
 window.cargarRecordatoriosPago = async function() {
   const cont = document.getElementById('recordatorios-lista');
   if (!cont) return;
-  const secret = cronSecret();
-  if (!secret) { cont.innerHTML = '<div style="color:var(--rojo);font-size:0.8rem;">Se necesita la clave para continuar.</div>'; return; }
+  if (!tokenDelDueno()) { cont.innerHTML = '<div style="color:var(--rojo);font-size:0.8rem;">Tu sesión caducó. Vuelve a entrar con tu PIN.</div>'; return; }
   cont.innerHTML = '<div style="color:var(--suave);font-size:0.8rem;">Cargando pendientes…</div>';
   try {
-    const r = await pedirRecordatorios(secret, 'force=1&dry=1');
+    const r = await pedirRecordatorios('force=1&dry=1');
     const d = await r.json();
     if (!d.ok) {
-      if (String(d.error||'').includes('autorizado')) { try{ localStorage.removeItem('cp_cron_secret'); }catch(e){} }
       cont.innerHTML = `<div style="color:var(--rojo);font-size:0.8rem;">${d.error||'Error'}</div>`;
       return;
     }
@@ -1521,10 +1525,10 @@ window.cargarRecordatoriosPago = async function() {
 
 window.enviarRecordatorioUno = async function(folio, btn) {
   if (!(await confirmar({ titulo: 'Enviar recordatorio de pago', cuerpo: `Pedido ${folio}. Se manda un SMS al cliente.`, aceptar: 'Enviar' }))) return;
-  const secret = cronSecret(); if (!secret) return;
+  if (!tokenDelDueno()) return;
   const orig = btn.textContent; btn.disabled = true; btn.textContent = 'Enviando…';
   try {
-    const r = await pedirRecordatorios(secret, 'solo=' + encodeURIComponent(folio));
+    const r = await pedirRecordatorios('solo=' + encodeURIComponent(folio));
     const d = await r.json();
     if (d.ok && d.enviados > 0) mostrarToast(`Recordatorio enviado (${folio})`);
     else if (d.ok && d.fallidos > 0) mostrarToast(`No se envió: ${d.detalle?.[0]?.error || 'revisa el número'}`);
@@ -1536,10 +1540,10 @@ window.enviarRecordatorioUno = async function(folio, btn) {
 
 window.enviarRecordatoriosTodos = async function(n) {
   if (!(await confirmar({ titulo: 'Enviar recordatorios de pago', cuerpo: `A los ${n} pedidos pendientes con teléfono. Un SMS por pedido.`, aceptar: `Enviar ${n}`, peligroso: true }))) return;
-  const secret = cronSecret(); if (!secret) return;
+  if (!tokenDelDueno()) return;
   mostrarToast('Enviando recordatorios…');
   try {
-    const r = await pedirRecordatorios(secret, 'force=1');
+    const r = await pedirRecordatorios('force=1');
     const d = await r.json();
     if (d.ok) mostrarToast(`Enviados: ${d.enviados} · Fallidos: ${d.fallidos}`);
     else mostrarToast(d.error || 'Error al enviar');
@@ -1555,18 +1559,16 @@ window.editarCopyRecordatorio = async function() {
   const abierto = panel.style.display !== 'none';
   panel.style.display = abierto ? 'none' : 'block';
   if (abierto) return;
-  const secret = cronSecret();
-  if (!secret) { txt.value = ''; if (msg) msg.textContent = 'Se necesita la clave.'; return; }
+  if (!tokenDelDueno()) { txt.value = ''; if (msg) msg.textContent = 'Tu sesión caducó. Vuelve a entrar con tu PIN.'; return; }
   txt.value = ''; txt.placeholder = 'Cargando…'; if (msg) msg.textContent = '';
   try {
-    const r = await pedirRecordatorios(secret, '', {
+    const r = await pedirRecordatorios('', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ accion: 'get_copy' })
     });
     const d = await r.json();
     if (d.ok) { txt.value = d.plantilla || ''; }
     else {
-      if (String(d.error||'').includes('autorizado')) { try{ localStorage.removeItem('cp_cron_secret'); }catch(e){} }
       if (msg) msg.textContent = d.error || 'No se pudo cargar.';
     }
   } catch(e) { if (msg) msg.textContent = 'Error: ' + e.message; }
@@ -1581,10 +1583,10 @@ window.guardarCopyRecordatorio = async function(btn) {
   if (!/\{folio\}/.test(plantilla) || !/\{link\}/.test(plantilla)) {
     if (!(await confirmar({ titulo: 'Faltan marcadores', cuerpo: 'El mensaje no incluye {folio} o {link}.', aceptar: 'Guardar de todos modos' }))) return;
   }
-  const secret = cronSecret(); if (!secret) return;
+  if (!tokenDelDueno()) return;
   const orig = btn.textContent; btn.disabled = true; btn.textContent = 'Guardando…';
   try {
-    const r = await pedirRecordatorios(secret, '', {
+    const r = await pedirRecordatorios('', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ accion: 'guardar_copy', plantilla })
     });
