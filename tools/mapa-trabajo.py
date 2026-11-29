@@ -41,6 +41,7 @@
 from __future__ import annotations
 
 import io
+import re
 import json
 import os
 import subprocess
@@ -66,18 +67,24 @@ HOY = datetime.now(CDMX).strftime('%Y-%m-%d %H:%M')
 
 # ── paleta: la identidad de Crunchy, en claro para que el Excel sea legible ──
 TINTA = '1F3864'
-F_TIT = Font(name='Calibri', size=15, bold=True, color='FFFFFF')
-F_SUB = Font(name='Calibri', size=9, color='D9E2F3')
-F_CAB = Font(name='Calibri', size=10, bold=True, color='FFFFFF')
-F_SEC = Font(name='Calibri', size=11, bold=True, color=TINTA)
-F_TXT = Font(name='Calibri', size=10)
-F_MIN = Font(name='Calibri', size=9, color='7F7F7F')
-F_BOLD = Font(name='Calibri', size=10, bold=True)
-F_MAL = Font(name='Calibri', size=10, bold=True, color='C00000')
+# EL FORMATO LO PIDIO ABRAHAM (28 nov 2026) y vale para todo lo que genero:
+# Bahnschrift, encabezados con FONDO NEGRO y letra blanca, y NADA de ajuste de
+# texto. Bahnschrift viene con Windows 10/11, asi que no se sustituye sola.
+LETRA = 'Bahnschrift'
+NEGRO = '000000'
 
-R_TIT = PatternFill('solid', fgColor=TINTA)
-R_CAB = PatternFill('solid', fgColor='4472C4')
-R_SEC = PatternFill('solid', fgColor='D9E2F3')
+F_TIT = Font(name=LETRA, size=15, bold=True, color='FFFFFF')
+F_SUB = Font(name=LETRA, size=9, color='D9D9D9')
+F_CAB = Font(name=LETRA, size=10, bold=True, color='FFFFFF')
+F_SEC = Font(name=LETRA, size=11, bold=True, color='FFFFFF')
+F_TXT = Font(name=LETRA, size=10)
+F_MIN = Font(name=LETRA, size=9, color='7F7F7F')
+F_BOLD = Font(name=LETRA, size=10, bold=True)
+F_MAL = Font(name=LETRA, size=10, bold=True, color='C00000')
+
+R_TIT = PatternFill('solid', fgColor=NEGRO)
+R_CAB = PatternFill('solid', fgColor=NEGRO)
+R_SEC = PatternFill('solid', fgColor=NEGRO)
 R_OK = PatternFill('solid', fgColor='E2EFDA')
 R_CURSO = PatternFill('solid', fgColor='FFF2CC')
 R_PEND = PatternFill('solid', fgColor='F2F2F2')
@@ -352,17 +359,46 @@ def encabezados(ws, fila, titulos):
     for i, t in enumerate(titulos, start=1):
         c = ws.cell(row=fila, column=i, value=t)
         c.fill, c.font = R_CAB, F_CAB
-        c.alignment = Alignment(vertical='center', wrap_text=True)
-    ws.row_dimensions[fila].height = 24
+        c.alignment = Alignment(vertical='center', wrap_text=False)
+    ws.row_dimensions[fila].height = 20
     return fila + 1
 
 
+# ── Las cinco capas ─────────────────────────────────────────────────────────
+# Abraham, 28 nov 2026: «el frente promociones toca front, back end, logica y
+# negocio; quiero poder descomponer cada frente».
+#
+# Nombradas por DONDE VIVE EL PROBLEMA, que es la pregunta que uno se hace
+# cuando algo falla. Cada pieza las DECLARA en `frentes.json` (clave `capas`);
+# aqui no se adivina ninguna: una herramienta que adivina lo que mide no mide
+# (regla 63).
+# DOS COLUMNAS, NO UNA. El primer modelo (28 nov 2026, por la mañana) metia
+# «negocio» y «operacion» como si fueran capas, y no lo son: son TIPOS DE
+# TRABAJO. Se notaba en el resultado — varias piezas caian en «negocio» solo
+# porque todavia no estaban decididas, no porque el problema viviera ahi.
+CAPAS = [
+    ('datos',       'Datos',       'Las tablas y sus columnas. Lo que queda escrito.'),
+    ('logica',      'Logica',      'Quien DECIDE en el servidor: RPCs, triggers, endpoints, crons.'),
+    ('pantalla',    'Pantalla',    'Lo que se ve y se toca: la app y las consolas.'),
+    ('integracion', 'Integracion', 'Terceros: Stripe, Twilio, Meta, Maps, Resend. Cuando falla, no es tu logica.'),
+]
+TIPOS = [
+    ('decidir',   'Decidir',   'Falta acordar una regla o un criterio. No es codigo.'),
+    ('construir', 'Construir', 'Ya esta decidido; falta escribirlo.'),
+    ('operar',    'Operar',    'Desplegar, permisos, probar, medir, documentar.'),
+]
+
+
 def escribir(ws, fila, valores, relleno=None, fuente=None, wrap=()):
+    # `wrap` SE IGNORA a proposito desde el 28 nov 2026: Abraham no quiere
+    # ajuste de texto en ningun sitio. El parametro se queda para no tocar la
+    # docena de llamadas que lo pasan; apagarlo aqui garantiza que no se cuele
+    # una celda ajustada por olvido.
     for i, v in enumerate(valores, start=1):
         c = ws.cell(row=fila, column=i, value=v)
         c.font = fuente or F_TXT
         c.border = B_FINA
-        c.alignment = Alignment(vertical='top', wrap_text=(i in wrap))
+        c.alignment = Alignment(vertical='center', wrap_text=False)
         if relleno:
             c.fill = relleno
     return fila + 1
@@ -412,20 +448,128 @@ def main():
         r = escribir(ws, r, [f['clave'], f['nombre'], f['objetivo'], f.get('metrica', ''), f['estado']],
                      RELLENO_ESTADO.get(f['estado'], R_PEND), wrap=(3, 4))
 
+    # ── 2b. CAPAS ───────────────────────────────────────────────────────────
+    # La rejilla frente x capa. Sirve para una cosa concreta: cuando algo va
+    # mal o se quiere pedir algo nuevo, saber DE QUE SE ESTA HABLANDO antes de
+    # abrir nada. «Un problema de promociones» puede ser la regla (negocio) o
+    # el redondeo (logica), y no se arreglan en el mismo sitio.
+    ws = wb.create_sheet('Capas')
+    cab(ws, 'CADA FRENTE, POR DENTRO',
+        'Piezas hechas de las que tocan esa capa. Un frente al 100 % en pantalla y al 40 % en lógica '
+        'está a medias, aunque se vea terminado. La capa la declara cada pieza en frentes.json.',
+        [7, 30] + [13] * len(CAPAS) + [9, 13])
+    r = encabezados(ws, 4, ['Frente', 'Nombre'] + [t for _, t, _ in CAPAS]
+                    + ['Piezas', '¿Terminado?'])
+    tot = {k: [0, 0] for k, _, _ in CAPAS}
+    for f in datos['frentes']:
+        fila = [f['clave'], f['nombre']]
+        completo = True
+        for k, _, _ in CAPAS:
+            toca = [i for i in f['items'] if k in i.get('capas', [])]
+            hechas = sum(1 for i in toca if i['estado'] == 'hecho')
+            tot[k][0] += hechas
+            tot[k][1] += len(toca)
+            if toca and hechas < len(toca):
+                completo = False
+            fila.append('%d/%d' % (hechas, len(toca)) if toca else '·')
+        # Una pieza sin capa todavia (solo «decidir») tambien lo deja abierto.
+        if any(i['estado'] != 'hecho' for i in f['items']):
+            completo = False
+        fila.append(len(f['items']))
+        # Abraham, 28 nov: «hasta no estar 10/10 de cada capa, sabre que no
+        # esta terminado». Esta columna lo dice en una palabra, para no tener
+        # que leer cinco fracciones y hacer la cuenta.
+        fila.append('sí' if completo else 'NO')
+        r = escribir(ws, r, fila, RELLENO_ESTADO.get(f['estado'], R_PEND))
+        ws.cell(row=r - 1, column=2).font = F_BOLD
+        if not completo:
+            ws.cell(row=r - 1, column=len(fila)).font = F_BOLD
+    # El total: donde esta de verdad el trabajo, y donde esta el hueco.
+    r = escribir(ws, r, ['', 'TODO'] + ['%d/%d' % (tot[k][0], tot[k][1]) for k, _, _ in CAPAS]
+                 + [sum(len(f['items']) for f in datos['frentes']), ''], R_SEC, fuente=F_BOLD)
+    # El OTRO eje: que CLASE de trabajo falta. «Decidir» no se arregla
+    # programando, y hasta hoy el mapa no lo distinguia.
+    r += 1
+    c = ws.cell(row=r, column=1, value='QUÉ CLASE DE TRABAJO FALTA')
+    c.font, c.fill = F_SEC, R_SEC
+    r += 1
+    r = encabezados(ws, r, ['', 'Tipo', 'Hechas', 'Abiertas', 'Qué significa'])
+    for k, titulo_, que in TIPOS:
+        tod = [i for f in datos['frentes'] for i in f['items'] if i.get('tipo') == k]
+        r = escribir(ws, r, ['', titulo_, sum(1 for i in tod if i['estado'] == 'hecho'),
+                             sum(1 for i in tod if i['estado'] != 'hecho'), que], wrap=(5,))
+    r += 1
+    c = ws.cell(row=r, column=1, value='QUÉ ES CADA CAPA')
+    c.font, c.fill = F_SEC, R_SEC
+    r += 1
+    for _, titulo_, que in CAPAS:
+        r = escribir(ws, r, [None, titulo_, que])
+    r += 1
+    c = ws.cell(row=r, column=2, value='No hay capa «arquitectura» a propósito: no es un sitio donde viva un '
+                                       'problema, es cómo están puestas las otras cuatro.')
+    c.font = F_MIN
+
+    # ── 2c. SI ESTO FUERA NATIVA ────────────────────────────────────────────
+    r += 2
+    c = ws.cell(row=r, column=1, value='SI MIGRÁRAMOS A UNA APP NATIVA')
+    c.font, c.fill = F_SEC, R_SEC
+    r += 1
+    c = ws.cell(row=r, column=2, value='Se deduce de las capas, no es un dato aparte: una app nativa habla con el '
+                                       'MISMO Postgres, así que lo que vive en datos o lógica no se toca.')
+    c.font = F_MIN
+    r += 1
+    r = encabezados(ws, r, ['', 'Qué pasaría', 'Piezas', 'Hechas', 'Por qué'])
+    for clave, titulo_, porque in [
+        ('servidor', 'Migra tal cual',
+         'Vive en datos o lógica. La app nativa llama al mismo RPC.'),
+        ('puente', 'Necesita un adaptador',
+         'Toca terceros: push, mapas, pagos. Cambia la pieza de enchufe, no la regla.'),
+        ('mixto', 'El motor migra, la cara se rehace',
+         'Toca pantalla y además datos o lógica.'),
+        ('pantalla', 'Se rehace entera',
+         'Solo pantalla. Es el trabajo real de migrar, y era de esperarse.'),
+        ('decidir', 'Todavía sin capa',
+         'Son decisiones pendientes: no viven en ningún sitio aún.'),
+    ]:
+        tod = []
+        for f in datos['frentes']:
+            for i in f['items']:
+                cap = set(i.get('capas', []))
+                if not cap:
+                    k = 'decidir'
+                elif cap == {'pantalla'}:
+                    k = 'pantalla'
+                elif 'pantalla' in cap:
+                    k = 'mixto'
+                elif 'integracion' in cap:
+                    k = 'puente'
+                else:
+                    k = 'servidor'
+                if k == clave:
+                    tod.append(i)
+        r = escribir(ws, r, ['', titulo_, len(tod),
+                             sum(1 for i in tod if i['estado'] == 'hecho'), porque])
+    r += 1
+    c = ws.cell(row=r, column=2, value='Lo que de verdad encarece migrar no es la pantalla —esa se rehace y se sabe—, '
+                                       'sino lo que da por hecho que hay un navegador. Esos van en UN envoltorio cada uno.')
+    c.font = F_MIN
+
     # ── 3. INVENTARIO ───────────────────────────────────────────────────────
     ws = wb.create_sheet('Inventario')
     cab(ws, 'TODO LO CONSTRUIDO', 'Una fila por pieza. «Visible» dice si es una pantalla o un motor.',
-        [7, 46, 15, 11, 9, 9, 34, 42, 30])
-    r = encabezados(ws, 4, ['Frente', 'Pieza', 'Tipo de trabajo', 'Estado', 'Avance',
+        [7, 46, 26, 15, 11, 9, 9, 34, 42, 30])
+    r = encabezados(ws, 4, ['Frente', 'Pieza', 'Capa', 'Tipo de trabajo', 'Estado', 'Avance',
                             'Visible', 'Dónde vive', 'Nota', 'Documento'])
     for f in datos['frentes']:
         for i in f['items']:
-            r = escribir(ws, r, [f['clave'], i['nombre'], i['tipo'], i['estado'],
+            r = escribir(ws, r, [f['clave'], i['nombre'],
+                                 ' + '.join(i.get('capas', [])) or '—',
+                                 i['tipo'], i['estado'],
                                  i.get('avance', 0) / 100.0,
                                  'pantalla' if i.get('visible') else 'motor',
                                  i.get('vive_en', ''), i.get('nota', ''), i.get('doc', '')],
-                         RELLENO_ESTADO.get(i['estado'], R_PEND), wrap=(2, 8))
-            ws.cell(row=r - 1, column=5).number_format = '0 %'
+                         RELLENO_ESTADO.get(i['estado'], R_PEND), wrap=(2, 9))
+            ws.cell(row=r - 1, column=6).number_format = '0 %'
 
     # ── 4. LO QUE SIGUE ─────────────────────────────────────────────────────
     ws = wb.create_sheet('Lo que sigue')
@@ -444,6 +588,51 @@ def main():
                              i.get('bloqueado_por', ''), i.get('nota', '')],
                      RELLENO_ESTADO.get(i['estado'], R_PEND), wrap=(3, 7, 8))
         ws.cell(row=r - 1, column=5).number_format = '0 %'
+
+    # ── 4b. LOG DE CAMBIOS ──────────────────────────────────────────────────
+    # La misma carpeta `cambios/`, en forma de tabla y ordenada por fecha.
+    ws = wb.create_sheet('Log de cambios')
+    cab(ws, 'QUÉ SE HIZO Y CUÁNDO',
+        'Un renglón por documento de cambios/, del más reciente al más viejo. Se genera leyendo la '
+        'carpeta: no hay una segunda lista que mantener. «Frente» vacío = nadie lo cita todavía.',
+        [12, 7, 15, 62, 13, 50])
+    r = encabezados(ws, 4, ['Fecha', 'Frente', 'Tipo de trabajo', 'Cambio', 'Estado', 'Documento'])
+    for fila in log_de_cambios(datos):
+        relleno = RELLENO_ESTADO.get(fila[4], R_PEND) if fila[4] else None
+        r = escribir(ws, r, fila, relleno, wrap=(4,))
+
+    # ── 4c. CARPETAS ────────────────────────────────────────────────────────
+    # Abraham, 28 nov 2026: «integremos en el mapa una descripcion de a que
+    # corresponde cada carpeta; asi sabre que esta de mas y que siempre sirve».
+    #
+    # Se comprueba contra el disco EN LOS DOS SENTIDOS (regla 65): una carpeta
+    # nueva sin describir sale en «problemas», y una descrita que ya no existe,
+    # tambien. Una lista de carpetas a mano es justo de las que envejecen.
+    ws = wb.create_sheet('Carpetas')
+    cab(ws, 'QUÉ ES CADA CARPETA',
+        'Para saber qué siempre sirve y qué sobra. «Quién la necesita» es lo que decide: una carpeta '
+        'que no necesita ninguna herramienta ni nosotros, sobra.',
+        [22, 64, 16, 11, 26])
+    r = encabezados(ws, 4, ['Carpeta', 'Qué es', 'Quién la necesita', 'En GitHub', 'Veredicto'])
+    en_disco = set()
+    try:
+        for nom in sorted(os.listdir(RAIZ)):
+            if os.path.isdir(os.path.join(RAIZ, nom)) and nom != '.git':
+                en_disco.add(nom + '/')
+    except Exception:
+        pass
+    descritas = set()
+    for c_ in datos.get('carpetas', []):
+        descritas.add(c_['carpeta'])
+        relleno = R_BLOQ if 'NUNCA' in c_['veredicto'] or 'REVISAR' in c_['veredicto'] else (
+            R_OK if 'Siempre' in c_['veredicto'] else R_PEND)
+        r = escribir(ws, r, [c_['carpeta'], c_['que'], c_['quien'],
+                             'sí' if c_.get('github') else 'no', c_['veredicto']],
+                     relleno, wrap=(2,))
+    for falta in sorted(en_disco - descritas):
+        problemas.append('carpeta `%s` existe en el disco y no está descrita en frentes.json' % falta)
+    for sobra in sorted(descritas - en_disco):
+        problemas.append('carpeta `%s` está descrita y YA NO EXISTE en el disco' % sobra)
 
     # ── 5. CONECTORES ───────────────────────────────────────────────────────
     ws = wb.create_sheet('Conectores')
@@ -564,7 +753,21 @@ def main():
                          F_MAL if mal else F_TXT, wrap=(2, 6))
 
     os.makedirs(os.path.dirname(SALIDA_XLSX), exist_ok=True)
-    wb.save(SALIDA_XLSX)
+    # Con el libro abierto en Excel, Windows no deja escribirlo y openpyxl
+    # lanzaba un PermissionError de doce lineas. Y es JUSTO cuando uno quiere
+    # regenerar: lo tienes abierto porque lo estas mirando. Sale con codigo 2
+    # para no confundirlo con el 1, que significa «el mapa se contradice».
+    # Encontrado por la sesion del mapa general, que se topo con lo mismo.
+    try:
+        wb.save(SALIDA_XLSX)
+    except PermissionError:
+        print('')
+        print('  NO SE PUDO ESCRIBIR %s' % SALIDA_XLSX)
+        print('  Lo tienes abierto en Excel. Cierralo y vuelve a correr '
+              '`npm run mapa-trabajo`.')
+        print('  (Nada mas se escribio: el HTML y el indice tampoco.)')
+        print('')
+        return 2
 
     # ── El mapa visual ──────────────────────────────────────────────────────
     escribir_html(datos, cifras, problemas)
@@ -603,6 +806,47 @@ def main():
         return 1
     print('  Ninguna afirmación del mapa contradice a la base.\n')
     return 0
+
+
+def log_de_cambios(datos):
+    """Una fila por documento de `cambios/`, del mas reciente al mas viejo.
+
+    Lee la MISMA carpeta que `escribir_indice`. Deliberadamente no hay una
+    tabla aparte que mantener: el dia que las dos se separen, una de las dos
+    miente, y la que miente siempre es la que nadie mira (regla 1).
+    """
+    citado = {}
+    for f in datos['frentes']:
+        for it in f['items']:
+            doc = it.get('doc')
+            if doc and doc not in citado:
+                citado[doc] = (f['clave'], it)
+
+    filas = []
+    for raiz, _, archivos in os.walk(os.path.join(RAIZ, 'cambios')):
+        for a in sorted(archivos):
+            if not a.endswith('.md') or a == 'INDICE.md':
+                continue
+            rel = os.path.relpath(os.path.join(raiz, a), RAIZ).replace(os.sep, '/')
+            m = re.match(r'(20\d\d-\d\d-\d\d)', a)
+            fecha = m.group(1) if m else ''
+            titulo = os.path.basename(rel)
+            try:
+                for linea in io.open(os.path.join(RAIZ, rel), encoding='utf-8'):
+                    if linea.startswith('# '):
+                        titulo = linea[2:].strip()
+                        break
+            except Exception:
+                pass
+            clave, it = citado.get(rel, ('', None))
+            filas.append([fecha, clave,
+                          it['tipo'] if it else '',
+                          titulo,
+                          it['estado'] if it else '',
+                          rel])
+    # Sin fecha en el nombre (PLANTILLA.md y los de carpeta) al final.
+    filas.sort(key=lambda x: (x[0] or '0000-00-00', x[5]), reverse=True)
+    return filas
 
 
 def escribir_indice(datos):
