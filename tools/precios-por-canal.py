@@ -54,14 +54,32 @@ CANALES = [('consumidor', 'precio_consumidor'), ('mostrador', 'precio_mostrador'
            ('restaurante', 'precio_restaurante'), ('tienda', 'precio_tienda'),
            ('mayorista', 'precio_mayorista')]
 
-AZUL = PatternFill('solid', fgColor='1F3864')
+# EL FORMATO LO PIDIO ABRAHAM (28 nov 2026) y vale para todo lo que genero,
+# no solo para este libro: Bahnschrift, encabezados con FONDO NEGRO y letra
+# blanca, y NADA de ajuste de texto. Bahnschrift viene con Windows 10/11, asi
+# que no se sustituye sola por otra.
+#
+# Y VA AQUI, EN EL GENERADOR, NUNCA EN EL .XLSX. Este libro se reescribe entero
+# en cada corrida, asi que un formato puesto a mano en el archivo se pierde en
+# la siguiente. Cambiar el estilo es cambiar estas constantes.
+#
+# EL AJUSTE DE TEXTO SE APAGA A PROPOSITO, y la razon es la que lo origino: una
+# frase en una celda estrecha se convertia en una torre de una letra por
+# renglon. Si algo no cabe, se ENSANCHA LA COLUMNA —ese era el problema de
+# verdad—; el texto completo sigue entero en la celda aunque se vea cortado.
+LETRA = 'Bahnschrift'
+NEGRO = '000000'
+
+AZUL = PatternFill('solid', fgColor=NEGRO)     # el nombre se queda: lo usan 20 sitios
 GRIS = PatternFill('solid', fgColor='F2F2F2')
 VERDE = PatternFill('solid', fgColor='E2EFDA')
 ROJO = PatternFill('solid', fgColor='FCE4E4')
 AMBAR = PatternFill('solid', fgColor='FFF2CC')
-F_BLANCO = Font(color='FFFFFF', bold=True, size=12)
-F_NEG = Font(bold=True)
-F_CHICA = Font(size=9, color='595959')
+F_BLANCO = Font(name=LETRA, color='FFFFFF', bold=True, size=12)
+F_NEG = Font(name=LETRA, bold=True)
+F_CHICA = Font(name=LETRA, size=9, color='595959')
+F_TXT = Font(name=LETRA)
+F_CAB = Font(name=LETRA, bold=True, color='FFFFFF')   # cabecera de columna: sobre negro
 
 
 def sql(consulta: str):
@@ -158,7 +176,7 @@ def cab(ws, titulo, subtitulo, anchos):
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=max(len(anchos), 2))
     ws['A2'] = subtitulo
     ws['A2'].font = F_CHICA
-    ws['A2'].alignment = Alignment(wrap_text=True, vertical='top')
+    ws['A2'].alignment = Alignment(wrap_text=False, vertical='top')
     ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=max(len(anchos), 2))
     ws.row_dimensions[2].height = 30
 
@@ -166,10 +184,16 @@ def cab(ws, titulo, subtitulo, anchos):
 def encabezados(ws, fila, titulos):
     for c, t in enumerate(titulos, start=1):
         cel = ws.cell(row=fila, column=c, value=t)
-        cel.font = F_NEG
-        cel.fill = GRIS
-        cel.alignment = Alignment(wrap_text=True, vertical='bottom')
-    ws.row_dimensions[fila].height = 30
+        # Cabecera de columna: fondo negro y letra blanca, como el resto de lo
+        # que genero. Antes era gris con negrita, que se lee igual de bien pero
+        # no es la regla, y dos generadores con dos criterios es como se
+        # desordena esto.
+        cel.font = F_CAB
+        cel.fill = AZUL
+        cel.alignment = Alignment(wrap_text=False, vertical='center')
+    # 30 de alto era para que cupieran dos renglones. Sin ajuste de texto solo
+    # hay uno, asi que sobra la mitad.
+    ws.row_dimensions[fila].height = 20
     return fila + 1
 
 
@@ -222,7 +246,7 @@ def hoja_parametros(wb, costos, base):
         c.font = F_NEG
         c.number_format = '#,##0.00' if valor > 2 else '0.000'
         d = ws.cell(row=r, column=3, value=razon)
-        d.alignment = Alignment(wrap_text=True, vertical='top')
+        d.alignment = Alignment(wrap_text=False, vertical='top')
         ws.row_dimensions[r].height = 28
         ref[nombre] = 'Parámetros!$B$%d' % r
         r += 1
@@ -283,7 +307,7 @@ def hoja_medido(wb, costos, base, precios, vol):
         'es una decisión sobre un canal que todavía no existe. Y 0 de 183 líneas '
         'usaron precio por caja.'))
     nota.font = F_NEG
-    nota.alignment = Alignment(wrap_text=True, vertical='top')
+    nota.alignment = Alignment(wrap_text=False, vertical='top')
     ws.merge_cells(start_row=r, start_column=1, end_row=r + 2, end_column=9)
     return fila_costo
 
@@ -438,14 +462,53 @@ def hoja_techo(wb, ref, fila_costo, vol):
         'tandas pasan de 11 a 22 y todo esto se DUPLICA. Ese dato se mide con una jornada '
         'y un reloj, no con una migración, y vale más que cualquier ajuste de precio.'))
     nota.font = F_NEG
-    nota.alignment = Alignment(wrap_text=True, vertical='top')
+    nota.alignment = Alignment(wrap_text=False, vertical='top')
     ws.merge_cells(start_row=r, start_column=1, end_row=r + 2, end_column=7)
+
+
+def ensanchar(ws):
+    """La otra mitad de «nada de ajuste de texto»: si algo no cabe, se ENSANCHA
+    LA COLUMNA. Apagar el ajuste sin esto solo cambia una fea por otra — antes
+    una frase se partia en una torre de letras, y ahora se cortaria.
+
+    Mide solo el TEXTO DE VERDAD: ni formulas (Excel ensena el resultado, no el
+    `=ROUND(...)`, y medir el fuente dio 22 falsas alarmas al comprobarlo) ni
+    celdas fusionadas (el titulo de una hoja ocupa toda la fila; medirlo
+    ensancharia la columna A a 300). Solo sube anchos, nunca los baja: los que
+    ya estaban puestos a mano son una decision, no un accidente.
+    """
+    fusionadas = set()
+    for rango in ws.merged_cells.ranges:
+        for fila in ws[str(rango)]:
+            for c in fila:
+                fusionadas.add(c.coordinate)
+    necesario = {}
+    for fila in ws.iter_rows():
+        for c in fila:
+            v = c.value
+            if not isinstance(v, str) or v.startswith('='):
+                continue
+            if c.coordinate in fusionadas:
+                continue
+            letra = get_column_letter(c.column)
+            necesario[letra] = max(necesario.get(letra, 0), len(v))
+    for letra, largo in necesario.items():
+        actual = ws.column_dimensions[letra].width or 8.43
+        # +2 de aire para la negrita de las cabeceras. Tope de 46: una columna
+        # mas ancha que eso deja de ser una tabla y se vuelve un parrafo.
+        ws.column_dimensions[letra].width = min(46, max(actual, largo + 2))
 
 
 def main():
     costos, base, precios, vol = medir()
     wb = Workbook()
     wb.remove(wb.active)
+    # LA FUENTE POR OMISION, y es la linea que de verdad decide. Este libro
+    # escribe cientos de celdas y a la mayoria no se les pone fuente a mano: sin
+    # esto saldrian en Calibri y solo los titulos en Bahnschrift, que es peor
+    # que no haberlo cambiado. Tocando el estilo «Normal» se cambian todas de
+    # una vez, incluidas las que escriba cualquier hoja que se añada manana.
+    wb._named_styles['Normal'].font = Font(name=LETRA, size=11)
     ref = hoja_parametros(wb, costos, base)
     fila_costo = hoja_medido(wb, costos, base, precios, vol)
     hoja_decision(wb, ref, fila_costo)
@@ -453,6 +516,23 @@ def main():
     wb._sheets.sort(key=lambda s: ['Decisión', 'Parámetros', 'Medido',
                                    'Techo del freidor'].index(s.title))
     os.makedirs(os.path.dirname(SALIDA), exist_ok=True)
+    # ── La pasada final de fuente ──────────────────────────────────────────
+    # Cambiar el estilo «Normal» NO basta, y se vio mirando el archivo: de 530
+    # celdas, 324 seguian en Calibri. La razon es de openpyxl — en cuanto a una
+    # celda se le pone un relleno, una alineacion o un formato de numero, queda
+    # apuntando a la fuente numero 0 de la tabla, que es la Calibri que nacio
+    # con el libro; el estilo «Normal» solo manda en las celdas que nadie toco.
+    # Asi que al final se recorren todas y se les impone la FAMILIA,
+    # conservando lo que cada una quiso decir: negrita, tamanio y color.
+    for hoja in wb.worksheets:
+        ensanchar(hoja)
+        for fila in hoja.iter_rows():
+            for celda in fila:
+                f = celda.font
+                celda.font = Font(name=LETRA, size=f.size, bold=f.bold,
+                                  italic=f.italic, color=f.color,
+                                  underline=f.underline)
+
     wb.save(SALIDA)
     print('\n  %s' % SALIDA)
     print('  Leído de %s. El costo NO se calcula aquí: se pregunta a `costo_sku`.\n'
