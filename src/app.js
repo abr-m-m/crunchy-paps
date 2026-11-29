@@ -6284,8 +6284,8 @@ function pintarTracking() {
     ${p.direccion ? `
       <div class="tk-bloque">
         <div class="tk-etq">Entrega</div>
-        <div class="tk-valor">${p.direccion}</div>
-        ${p.colonia ? `<div class="tk-suave">${p.colonia} ${p.cp ? '· CP '+p.cp : ''}</div>` : ''}
+        <div class="tk-valor">${escaparHTML(p.direccion)}</div>
+        ${p.colonia ? `<div class="tk-suave">${escaparHTML(p.colonia)} ${p.cp ? '· CP '+escaparHTML(p.cp) : ''}</div>` : ''}
         ${fechaEnt && !fechaReal ? `<div class="tk-etq" style="margin-top:10px;">Entrega estimada</div><div class="tk-valor">${fechaEnt}</div>` : ''}
       </div>` : ''}
     ${editarHTML}
@@ -7087,6 +7087,7 @@ export const N = {
   cerrarVentanaPendiente,
   esAdmin,
   esAdminEstricto,
+  escaparHTML,
   guardarSesion,
   initMaps,
   irAWhatsApp,

@@ -1,6 +1,29 @@
 import { N } from './app.js';
 import qrcode from 'qrcode-generator';
 
+// ── Escapar texto antes de meterlo en HTML (29 nov 2026) ────────────────────
+// POR QUE EXISTE. El panel arma sus pantallas pegando texto dentro de HTML, y
+// el navegador no distingue entre «esto es un nombre» y «esto es una
+// instruccion»: si el texto trae un `<`, deja de leerlo como nombre.
+//
+// NO ES TEORICO. Se demostro en staging el 29 nov 2026: se puso de nombre de
+// cliente `Ana<img src=x onerror=...>` en un pedido, se abrio su detalle con
+// sesion de vendedora, y el codigo SE EJECUTO. En pantalla solo se leia «Ana»
+// —el ataque es invisible—, y con JavaScript corriendo en la pagina se lee
+// `cp_session` entero: el token del panel y la identidad de cliente de 60 dias.
+// Y ese nombre lo escribe CUALQUIERA que haga un pedido en la web.
+//
+// ES UN ALIAS, NO UNA COPIA. La implementacion vive en `escaparHTML` de
+// `app.js` y viaja por el puente `N`. Copiar las cuatro lineas aqui seria
+// tener dos escapadores que pueden separarse — la misma leccion que
+// `SABORES_ORDER` dejo esta misma mañana.
+//
+// OJO CON EL NOMBRE: en este archivo queda otro `esc` que NO sirve para esto —
+// pone comillas para exportar CSV—. Habia un tercero que solo escapaba `&` y
+// `<`, y se quito el 29 nov: tres escapadores en un archivo es como se escapa
+// uno. Por eso este se llama distinto.
+const escHTML = (t) => N.escaparHTML(t);
+
 const { abrirEditorPedido, abrirVentanaPendiente, actualizarBadge, bloquearCamposCliente, cacheClear, cantidadConCajas, cerrarVentanaPendiente, esAdmin, esAdminEstricto, guardarSesion, initMaps, irAWhatsApp, irAlCatalogo, mostrarToast, renderClubAdminCfg, renderDrawer, saborDot, sesionExpirada, sheetsCall, supabaseCall, tokenVendedor, totalItems } = N;
 
 
@@ -674,11 +697,11 @@ async function renderProduccion() {
                 <span>Vendido: ${l.kilosVendidos?.toFixed(2)||0}kg</span>
                 <span>Disponible: ${l.kilosDisponibles?.toFixed(2)||0}kg</span>
               </div>
-              ${l.notas ? `<div style="font-size:0.72rem;color:var(--suave);font-style:italic;margin-bottom:6px;">"${l.notas}"</div>` : ''}
+              ${l.notas ? `<div style="font-size:0.72rem;color:var(--suave);font-style:italic;margin-bottom:6px;">"${escHTML(l.notas)}"</div>` : ''}
               ${esActivo ? `
               <div style="display:flex;gap:6px;margin-top:6px;">
                 <button onclick="editarLote('${l.idLote}', ${l.kilosTotales}, ${l.kilosDisponibles})" style="flex:1;background:transparent;border:1px solid var(--amarillo);border-radius:6px;padding:5px;font-family:'Inter',sans-serif;font-weight:600;font-size:0.7rem;color:var(--acento-txt);cursor:pointer;">Editar</button>
-                <button onclick="editarNotasLote('${l.idLote}', \`${(l.notas||'').replace(/`/g,"'")}\`)" style="flex:1;background:transparent;border:1px solid var(--gris3);border-radius:6px;padding:5px;font-family:'Inter',sans-serif;font-weight:600;font-size:0.7rem;color:var(--suave);cursor:pointer;">Comentario</button>
+                <button data-notas="${escHTML(l.notas||'')}" onclick="editarNotasLote('${l.idLote}', this.dataset.notas)" style="flex:1;background:transparent;border:1px solid var(--gris3);border-radius:6px;padding:5px;font-family:'Inter',sans-serif;font-weight:600;font-size:0.7rem;color:var(--suave);cursor:pointer;">Comentario</button>
                 <button onclick="cerrarLote('${l.idLote}')" style="flex:1;background:transparent;border:1px solid var(--gris3);border-radius:6px;padding:5px;font-family:'Inter',sans-serif;font-weight:600;font-size:0.7rem;color:#555;cursor:pointer;">✕ Cerrar</button>
               </div>` : ''}
             </div>`}).join('');
@@ -2943,7 +2966,7 @@ window.buscarCliente = async function(q) {
         " onmouseover="this.style.borderColor='var(--acento-txt)'" onmouseout="this.style.borderColor='var(--gris3)'">
           <div style="font-weight:600;font-size:0.85rem;color:var(--blanco);">${c.nombre}</div>
           <div style="font-size:0.72rem;color:var(--suave);margin-top:2px;">
-            ${c.telefono} · ${c.tipo} · ${c.colonia||''} ${c.municipio||''}
+            ${escHTML(c.telefono)} · ${escHTML(c.tipo)} · ${escHTML(c.colonia||'')} ${escHTML(c.municipio||'')}
           </div>
         </div>`).join('');
     } catch(e) {
@@ -3017,7 +3040,7 @@ window.seleccionarCliente = function(idx) {
     `<div style="background:var(--ok-bg);border-radius:8px;padding:8px 12px;font-size:0.78rem;font-weight:600;color:var(--ok-txt);display:flex;justify-content:space-between;align-items:center;gap:8px;">
       <div style="flex:1;min-width:0;">
         <div>${c.nombre}</div>
-        <div style="color:var(--suave);font-size:0.7rem;font-weight:500;margin-top:2px;">${c.telefono}</div>
+        <div style="color:var(--suave);font-size:0.7rem;font-weight:500;margin-top:2px;">${escHTML(c.telefono)}</div>
       </div>
       <button onclick="limpiarBusqueda()" style="background:transparent;border:1px solid #4caf50;color:var(--ok-txt);border-radius:6px;padding:4px 10px;font-weight:600;font-size:0.7rem;cursor:pointer;">✕ Cambiar</button>
     </div>`;
@@ -3629,7 +3652,7 @@ function pintarDetallePedido({ orden, lineas }) {
         <div style="flex:1;">
           <div style="font-weight:700;color:var(--blanco);">${cantStr} ${l.sabor||''}</div>
           <div style="font-size:0.74rem;color:var(--suave);">${l.presentacion||''}${esInterno ? '' : ` · $${(l.precio_unitario||0).toLocaleString('es-MX')} c/u`}</div>
-          ${l.notas ? `<div style="font-size:0.7rem;color:var(--suave);font-style:italic;">${l.notas}</div>` : ''}
+          ${l.notas ? `<div style="font-size:0.7rem;color:var(--suave);font-style:italic;">${escHTML(l.notas)}</div>` : ''}
         </div>
         <div style="font-family:'Archivo',sans-serif;font-size:1.1rem;color:var(--acento-txt);white-space:nowrap;">
           ${esInterno ? `${pesoLinea.toFixed(3)} kg` : `$${sub}`}
@@ -3760,9 +3783,9 @@ function pintarDetallePedido({ orden, lineas }) {
     <!-- Cliente -->
     <div style="background:var(--gris2);border-radius:12px;padding:12px;margin-bottom:12px;">
       <div style="font-size:0.66rem;font-weight:600;color:#555;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;">Cliente</div>
-      <div style="font-weight:600;color:var(--blanco);font-size:0.92rem;">${orden.nombre_cliente||'—'}</div>
-      ${orden.direccion ? `<div style="font-size:0.78rem;color:var(--suave);margin-top:3px;">${orden.direccion}</div>` : ''}
-      ${(orden.colonia||orden.municipio) ? `<div style="font-size:0.74rem;color:var(--suave);">${orden.colonia||''} ${orden.municipio||''} ${orden.codigo_postal||''}</div>` : ''}
+      <div style="font-weight:600;color:var(--blanco);font-size:0.92rem;">${escHTML(orden.nombre_cliente||'—')}</div>
+      ${orden.direccion ? `<div style="font-size:0.78rem;color:var(--suave);margin-top:3px;">${escHTML(orden.direccion)}</div>` : ''}
+      ${(orden.colonia||orden.municipio) ? `<div style="font-size:0.74rem;color:var(--suave);">${escHTML(orden.colonia||'')} ${escHTML(orden.municipio||'')} ${escHTML(orden.codigo_postal||'')}</div>` : ''}
     </div>
 
     <!-- Fechas (editables si puedeEditar) -->
@@ -3824,7 +3847,7 @@ function pintarDetallePedido({ orden, lineas }) {
     ${orden.notas ? `
       <div style="background:var(--gris2);border-radius:12px;padding:12px;margin-bottom:12px;">
         <div style="font-size:0.66rem;font-weight:600;color:#555;text-transform:uppercase;letter-spacing:1px;margin-bottom:4px;">Notas</div>
-        <div style="font-size:0.84rem;color:var(--blanco);">${orden.notas}</div>
+        <div style="font-size:0.84rem;color:var(--blanco);">${escHTML(orden.notas)}</div>
       </div>` : ''}
 
     ${accionesHTML}
@@ -4116,7 +4139,7 @@ window.imprimirTicket = function() {
         <div class="tk-field"><b>Fecha:</b><span>${fStr}</span></div>
         <div class="tk-field"><b>Hora:</b><span>${hStr}</span></div>
         <div class="tk-field"><b>Folio:</b><span>${orden.consecutivo||'—'}</span></div>
-        <div class="tk-field"><b>Cliente:</b><span style="text-align:right;max-width:50%;">${(orden.nombre_cliente||'—').substring(0,28)}</span></div>
+        <div class="tk-field"><b>Cliente:</b><span style="text-align:right;max-width:50%;">${escHTML((orden.nombre_cliente||'—').substring(0,28))}</span></div>
         ${orden.nombre_vendedor ? `<div class="tk-field"><b>Vendedor:</b><span>${orden.nombre_vendedor}</span></div>` : ''}
         ${!esInternoTk && orden.tipo_pago ? `<div class="tk-field"><b>Pago:</b><span>${orden.tipo_pago}</span></div>` : ''}
       </div>
@@ -4148,7 +4171,7 @@ window.imprimirTicket = function() {
         <div class="tk-total-letras">${totalLetras}</div>
       `}
 
-      ${orden.notas ? `<div style="font-size:9pt;margin-top:6pt;padding-top:4pt;border-top:1px dashed #888;"><b>Notas:</b> ${orden.notas}</div>` : ''}
+      ${orden.notas ? `<div style="font-size:9pt;margin-top:6pt;padding-top:4pt;border-top:1px dashed #888;"><b>Notas:</b> ${escHTML(orden.notas)}</div>` : ''}
 
       <div class="tk-foot">
         <div class="tk-thanks">${esInternoTk ? 'Documento interno — control de lote' : '¡GRACIAS POR SU VISITA!'}</div>
@@ -4361,10 +4384,10 @@ function renderB2BLista() {
         <div style="flex:1;">
           <div style="font-weight:600;font-size:0.92rem;color:var(--blanco);">${c.nombre ? c.nombre : '<span style="color:var(--suave);font-style:italic;font-weight:700;">(Sin nombre — solicitud nueva)</span>'}</div>
           <div style="font-size:0.72rem;color:var(--suave);margin-top:2px;">
-            ${c.telefono} · ${c.tipo}
+            ${escHTML(c.telefono)} · ${escHTML(c.tipo)}
           </div>
           <div style="font-size:0.72rem;color:var(--suave);">
-            ${c.colonia||''} ${c.municipio||''} ${c.estado||''}
+            ${escHTML(c.colonia||'')} ${escHTML(c.municipio||'')} ${escHTML(c.estado||'')}
           </div>
           ${fSolTxt ? `<div style="font-size:0.72rem;margin-top:2px;color:${!c.aprobadoB2B ? 'var(--acento-txt)' : 'var(--suave)'};">${!c.aprobadoB2B ? 'Solicitud: ' + fSolTxt + (esperaTxt ? ' · ' + esperaTxt : '') : 'Cliente desde ' + fSolTxt}</div>` : ''}
           ${esAdmin() ? `
@@ -5150,7 +5173,7 @@ function mostrarResultadoRuta() {
         <div style="font-size:0.7rem;color:var(--suave);">${dKm}km · ${tMin}min</div>
       </div>
       <div style="font-size:0.84rem;color:var(--blanco);font-weight:600;margin-top:2px;">${p.nombre}</div>
-      <div style="font-size:0.7rem;color:var(--suave);">${p.tipo}${p.direccion ? ' · '+p.direccion : ''}</div>
+      <div style="font-size:0.7rem;color:var(--suave);">${escHTML(p.tipo)}${p.direccion ? ' · '+escHTML(p.direccion) : ''}</div>
     </div>`;
   });
   document.getElementById('ruta-paradas').innerHTML = html;
@@ -5404,8 +5427,8 @@ function pintarListaProspectos() {
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
         <div style="flex:1;min-width:0;">
           <div style="font-weight:600;font-size:0.92rem;color:var(--blanco);">${ico[p.estatus]||''} ${p.nombre}</div>
-          <div style="font-size:0.72rem;color:var(--suave);margin-top:2px;">${p.tipo}${p.telefono?' · '+p.telefono:''}</div>
-          <div style="font-size:0.7rem;color:var(--suave);">${p.direccion || 'Sin dirección'}</div>
+          <div style="font-size:0.72rem;color:var(--suave);margin-top:2px;">${escHTML(p.tipo)}${p.telefono?' · '+escHTML(p.telefono):''}</div>
+          <div style="font-size:0.7rem;color:var(--suave);">${escHTML(p.direccion || 'Sin dirección')}</div>
           <div style="display:flex;align-items:center;gap:6px;margin-top:5px;flex-wrap:wrap;">
             ${distLabel}
             <span style="font-size:0.7rem;color:var(--suave);">${p.numContactos>0 ? `${p.numContactos} contacto(s) · últ ${ult}` : 'Sin contactos'}${p.nombreVendedor ? ` · ${p.nombreVendedor}` : ''}</span>
@@ -5447,9 +5470,9 @@ window.verDetalleProspecto = function(id) {
         <span style="font-size:0.86rem;color:var(--acento-txt);font-weight:600;">${estrellas}</span>
       </div>
       <div style="font-weight:600;color:var(--blanco);font-size:0.94rem;">${p.tipo}${p.tierOriginal?` · <span style="color:var(--acento-txt);font-size:0.78rem;">${p.tierOriginal}</span>`:''}</div>
-      ${p.direccion ? `<div style="font-size:0.78rem;color:var(--suave);margin-top:3px;">${p.direccion}</div>` : ''}
-      ${(p.colonia || p.codigoPostal) ? `<div style="font-size:0.74rem;color:var(--suave);">${p.colonia||''} ${p.codigoPostal?'· CP '+p.codigoPostal:''}</div>` : ''}
-      ${p.telefono ? `<div style="font-size:0.78rem;color:var(--suave);">${p.telefono}</div>` : ''}
+      ${p.direccion ? `<div style="font-size:0.78rem;color:var(--suave);margin-top:3px;">${escHTML(p.direccion)}</div>` : ''}
+      ${(p.colonia || p.codigoPostal) ? `<div style="font-size:0.74rem;color:var(--suave);">${escHTML(p.colonia||'')} ${p.codigoPostal?'· CP '+escHTML(p.codigoPostal):''}</div>` : ''}
+      ${p.telefono ? `<div style="font-size:0.78rem;color:var(--suave);">${escHTML(p.telefono)}</div>` : ''}
       ${p.distanciaMetros > 0 ? `<div style="font-size:0.72rem;color:var(--suave);margin-top:3px;">A ${Math.round(p.distanciaMetros)}m de la planta</div>` : ''}
       ${p.lat && p.lng ? `<a href="https://www.google.com/maps?q=${p.lat},${p.lng}" target="_blank" style="display:inline-block;margin-top:6px;background:var(--ok-bg);border:1px solid var(--ok-br);border-radius:6px;padding:4px 10px;font-size:0.7rem;font-weight:600;color:var(--ok-txt);text-decoration:none;">Abrir en Maps</a>` : ''}
     </div>
@@ -5469,7 +5492,7 @@ window.verDetalleProspecto = function(id) {
     ${p.notas ? `
       <div style="background:var(--gris2);border-radius:12px;padding:12px;margin-bottom:10px;">
         <div style="font-size:0.66rem;font-weight:600;color:#555;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;">Notas</div>
-        <div style="font-size:0.8rem;color:var(--blanco);white-space:pre-wrap;line-height:1.5;">${p.notas}</div>
+        <div style="font-size:0.8rem;color:var(--blanco);white-space:pre-wrap;line-height:1.5;">${escHTML(p.notas)}</div>
       </div>` : ''}
 
     ${descartado && p.motivoDescarte ? `
@@ -6331,15 +6354,16 @@ async function cargarHistorialVisitas(id) {
       el.innerHTML = '<div style="font-size:0.74rem;color:var(--suave);">Sin visitas registradas.</div>';
       return;
     }
-    const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+      // 29 nov 2026: aqui habia un `esc` local que solo escapaba `&` y `<`. Se fue:
+      // tres escapadores distintos en un archivo es como se escapa uno.
     el.innerHTML = `
       <div style="background:var(--gris2);border-radius:12px;padding:12px;">
         <div style="font-size:0.66rem;font-weight:600;color:var(--suave);text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;">Visitas (${vs.length})</div>
         ${vs.map(v => `
           <div style="padding:6px 0;border-top:1px solid var(--gris3);font-size:0.78rem;color:var(--blanco);">
-            <div style="display:flex;justify-content:space-between;gap:8px;"><b>${esc(v.etiqueta)}</b><span style="color:var(--suave);white-space:nowrap;">${new Date(v.creadaEn).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></div>
-            <div style="color:var(--suave);font-size:0.72rem;">${esc(v.vendedor)}${v.distanciaMetros != null ? ' · a ' + v.distanciaMetros + ' m' : ' · tienda sin coordenadas'}${v.fueraDelPunto ? ' · <span style="color:var(--rojo);font-weight:700;">fuera del punto</span>' : ''}</div>
-            ${v.nota ? `<div style="margin-top:2px;white-space:pre-wrap;">${esc(v.nota)}</div>` : ''}
+            <div style="display:flex;justify-content:space-between;gap:8px;"><b>${escHTML(v.etiqueta)}</b><span style="color:var(--suave);white-space:nowrap;">${new Date(v.creadaEn).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></div>
+            <div style="color:var(--suave);font-size:0.72rem;">${escHTML(v.vendedor)}${v.distanciaMetros != null ? ' · a ' + v.distanciaMetros + ' m' : ' · tienda sin coordenadas'}${v.fueraDelPunto ? ' · <span style="color:var(--rojo);font-weight:700;">fuera del punto</span>' : ''}</div>
+            ${v.nota ? `<div style="margin-top:2px;white-space:pre-wrap;">${escHTML(v.nota)}</div>` : ''}
           </div>`).join('')}
       </div>`;
   } catch (_e) {
@@ -6536,8 +6560,8 @@ window.procesarCSV = function(event) {
 
       _prosCSVPendientes = prospectos;
       const previewLineas = prospectos.slice(0, 3).map(p => {
-        const tier = p.tierOriginal ? ` · ${p.tierOriginal}` : '';
-        return `• ${p.nombre} (${p.tipo})${tier} — ${p.score}/5 ${p.codigoPostal?'· CP '+p.codigoPostal:''}`;
+        const tier = p.tierOriginal ? ` · ${escHTML(p.tierOriginal)}` : '';
+        return `• ${escHTML(p.nombre)} (${escHTML(p.tipo)})${tier} — ${escHTML(p.score)}/5 ${p.codigoPostal?'· CP '+escHTML(p.codigoPostal):''}`;
       }).join('<br>');
 
       document.getElementById('pros-csv-preview').innerHTML = `
@@ -7202,7 +7226,7 @@ window.verDetalleGasto = function(id) {
       <div><strong style="color:var(--suave);font-size:0.7rem;text-transform:uppercase;">Fuente:</strong> <span style="color:var(--blanco);">${g.fuenteDinero}</span></div>
       ${g.proveedor ? `<div><strong style="color:var(--suave);font-size:0.7rem;text-transform:uppercase;">Proveedor:</strong> <span style="color:var(--blanco);">${g.proveedor}</span></div>` : ''}
       ${g.factura ? `<div><strong style="color:var(--suave);font-size:0.7rem;text-transform:uppercase;">Factura:</strong> <span style="color:var(--blanco);">${g.factura}</span></div>` : ''}
-      ${g.notas ? `<div><strong style="color:var(--suave);font-size:0.7rem;text-transform:uppercase;">Notas:</strong> <span style="color:var(--blanco);">${g.notas}</span></div>` : ''}
+      ${g.notas ? `<div><strong style="color:var(--suave);font-size:0.7rem;text-transform:uppercase;">Notas:</strong> <span style="color:var(--blanco);">${escHTML(g.notas)}</span></div>` : ''}
     </div>
 
     <!-- Trazabilidad -->
@@ -9214,7 +9238,7 @@ window.verDetalleJornada = function(id) {
           ${j.actividades.map(a => `<span style="background:var(--amarillo);color:var(--sobre-marca);font-size:0.74rem;font-weight:600;padding:3px 10px;border-radius:50px;">${a}</span>`).join('')}
         </div>
       </div>` : ''}
-    ${j.notas ? `<div style="background:var(--gris2);border-radius:12px;padding:12px;margin-bottom:10px;font-size:0.78rem;color:var(--blanco);"><strong style="color:var(--suave);font-size:0.7rem;text-transform:uppercase;">Notas:</strong><br>${j.notas}</div>` : ''}
+    ${j.notas ? `<div style="background:var(--gris2);border-radius:12px;padding:12px;margin-bottom:10px;font-size:0.78rem;color:var(--blanco);"><strong style="color:var(--suave);font-size:0.7rem;text-transform:uppercase;">Notas:</strong><br>${escHTML(j.notas)}</div>` : ''}
     <button onclick="cerrarDetalleJornada()" style="width:100%;background:transparent;border:1px solid var(--gris3);border-radius:10px;padding:10px;font-family:'Inter',sans-serif;font-weight:600;font-size:0.82rem;color:var(--suave);cursor:pointer;">Cerrar</button>
   `;
 };
@@ -10096,7 +10120,7 @@ window.cargarCostos = async function cargarCostos() {
           color:var(--suave);margin-bottom:10px;">3 · Qué tiene que pasar para ganar</div>
         <div style="background:var(--gris);border:1px solid var(--gris3);border-radius:16px;padding:16px;">
           <div style="font-size:0.875rem;color:var(--suave);margin-bottom:14px;">
-            Lo que no cambies lo decide la receta. ${d.lever ? d.lever.nota : ''}</div>
+            Lo que no cambies lo decide la receta. ${d.lever ? escHTML(d.lever.nota) : ''}</div>
           <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
             <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 120px;">
               <span style="font-size:0.6875rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--suave);">Presentación</span>
@@ -10136,7 +10160,7 @@ window.cargarCostos = async function cargarCostos() {
           ${(d.avisos || []).map((a) => `
             <div style="padding:10px 0;border-bottom:1px solid var(--gris3);">
               <div style="font-size:0.875rem;color:var(--blanco);">${a.concepto}</div>
-              <div style="font-size:0.75rem;color:var(--suave);line-height:1.5;">${a.nota || ''}</div>
+              <div style="font-size:0.75rem;color:var(--suave);line-height:1.5;">${escHTML(a.nota || '')}</div>
             </div>`).join('')}
         </div>`;
     }
