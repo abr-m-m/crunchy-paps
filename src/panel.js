@@ -1448,6 +1448,26 @@ window.descargarInformePDF = function() {
 };
 
 // ── RECORDATORIOS DE PAGO (manual, solo admin) ──
+//
+// 28 nov 2026. Las cinco llamadas de aqui abajo mandaban el secreto en la
+// DIRECCION (`?secret=…`), y una direccion se guarda donde una cabecera no:
+// en los registros de Vercel, en el historial del navegador y en cualquier
+// intermediario por el que pase. El endpoint ya aceptaba
+// `Authorization: Bearer`, asi que el arreglo era cambiar quien llama.
+//
+// Y pasa por UNA funcion a proposito. Eran cinco sitios, dos de ellos con
+// opciones de `fetch` y tres sin ellas: cinco ediciones a mano es donde se
+// cuela el olvido, y el que se olvida es el que muerde (regla 59, la misma de
+// `piezasEnAnaquel` en las visitas). Ahora el secreto se pone en un solo
+// lugar, como el token de vendedor en `supabaseCall`.
+function pedirRecordatorios(secret, params, opciones) {
+  const o = opciones || {};
+  const url = '/api/recordatorios-pago?' + (params ? params + '&' : '') + 't=' + Date.now();
+  return fetch(url, Object.assign({}, o, {
+    headers: Object.assign({}, o.headers || {}, { 'Authorization': 'Bearer ' + secret })
+  }));
+}
+
 function cronSecret() {
   let s = '';
   try { s = localStorage.getItem('cp_cron_secret') || ''; } catch(e) {}
@@ -1465,7 +1485,7 @@ window.cargarRecordatoriosPago = async function() {
   if (!secret) { cont.innerHTML = '<div style="color:var(--rojo);font-size:0.8rem;">Se necesita la clave para continuar.</div>'; return; }
   cont.innerHTML = '<div style="color:var(--suave);font-size:0.8rem;">Cargando pendientes…</div>';
   try {
-    const r = await fetch(`/api/recordatorios-pago?secret=${encodeURIComponent(secret)}&force=1&dry=1&t=${Date.now()}`);
+    const r = await pedirRecordatorios(secret, 'force=1&dry=1');
     const d = await r.json();
     if (!d.ok) {
       if (String(d.error||'').includes('autorizado')) { try{ localStorage.removeItem('cp_cron_secret'); }catch(e){} }
@@ -1504,7 +1524,7 @@ window.enviarRecordatorioUno = async function(folio, btn) {
   const secret = cronSecret(); if (!secret) return;
   const orig = btn.textContent; btn.disabled = true; btn.textContent = 'Enviando…';
   try {
-    const r = await fetch(`/api/recordatorios-pago?secret=${encodeURIComponent(secret)}&solo=${encodeURIComponent(folio)}&t=${Date.now()}`);
+    const r = await pedirRecordatorios(secret, 'solo=' + encodeURIComponent(folio));
     const d = await r.json();
     if (d.ok && d.enviados > 0) mostrarToast(`Recordatorio enviado (${folio})`);
     else if (d.ok && d.fallidos > 0) mostrarToast(`No se envió: ${d.detalle?.[0]?.error || 'revisa el número'}`);
@@ -1519,7 +1539,7 @@ window.enviarRecordatoriosTodos = async function(n) {
   const secret = cronSecret(); if (!secret) return;
   mostrarToast('Enviando recordatorios…');
   try {
-    const r = await fetch(`/api/recordatorios-pago?secret=${encodeURIComponent(secret)}&force=1&t=${Date.now()}`);
+    const r = await pedirRecordatorios(secret, 'force=1');
     const d = await r.json();
     if (d.ok) mostrarToast(`Enviados: ${d.enviados} · Fallidos: ${d.fallidos}`);
     else mostrarToast(d.error || 'Error al enviar');
@@ -1539,7 +1559,7 @@ window.editarCopyRecordatorio = async function() {
   if (!secret) { txt.value = ''; if (msg) msg.textContent = 'Se necesita la clave.'; return; }
   txt.value = ''; txt.placeholder = 'Cargando…'; if (msg) msg.textContent = '';
   try {
-    const r = await fetch(`/api/recordatorios-pago?secret=${encodeURIComponent(secret)}&t=${Date.now()}`, {
+    const r = await pedirRecordatorios(secret, '', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ accion: 'get_copy' })
     });
@@ -1564,7 +1584,7 @@ window.guardarCopyRecordatorio = async function(btn) {
   const secret = cronSecret(); if (!secret) return;
   const orig = btn.textContent; btn.disabled = true; btn.textContent = 'Guardando…';
   try {
-    const r = await fetch(`/api/recordatorios-pago?secret=${encodeURIComponent(secret)}&t=${Date.now()}`, {
+    const r = await pedirRecordatorios(secret, '', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ accion: 'guardar_copy', plantilla })
     });

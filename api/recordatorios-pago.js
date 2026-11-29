@@ -8,16 +8,18 @@
 //   - Individual:         ?solo=PED-00010 (o ?solo=<id>).
 //   - Simulación:         ?dry=1     -> no envía, lista candidatos.
 //
-//  Copy editable (POST con ?secret=... o Bearer):
+//  Copy editable (POST con Bearer):
 //   - { "accion": "get_copy" }                 -> { ok, plantilla }
 //   - { "accion": "guardar_copy", "plantilla": "..." } -> { ok }
 //   Placeholders: {nombre} {folio} {total} {link}
 //
-//  Auth: Bearer CRON_SECRET (cron) o ?secret=CRON_SECRET.
+//  Auth: SOLO `Authorization: Bearer CRON_SECRET`. Ver la nota del guard.
 //  SQL requerido: recordatorios_pago_schema.sql + app_config.sql.
 //  ENV: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, TWILIO_ACCOUNT_SID,
 //       TWILIO_AUTH_TOKEN, TWILIO_PHONE, CRON_SECRET.
 // ============================================================================
+
+const { timingSafeEqual } = require('crypto');
 
 const SUPA_URL = process.env.SUPABASE_URL;
 const SUPA_SR  = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -101,6 +103,56 @@ async function enviarSMS(to, body) {
   return { ok: r.ok, status: r.status, data };
 }
 
+// ── La puerta ───────────────────────────────────────────────────────────────
+// 28 nov 2026. Esto estaba abierto desde septiembre y lo encontro el plan de
+// seguridad (PLAN.md §P1). Tenia DOS fallos, y el segundo es el que asusta:
+//
+// 1. FALLABA ABIERTO. El guard era `if (CRON_SECRET) { …validar… }`: si la
+//    variable desapareciera de Vercel —un despliegue mal configurado, un
+//    borrado— el guard entero se SALTABA y este endpoint quedaba sin
+//    autenticacion ninguna, con la llave `service_role` (que ignora la RLS de
+//    las 54 tablas) y Twilio detras, o sea con capacidad de mandar SMS que se
+//    cobran. No es que estuviera abierto: es que una variable borrada por
+//    accidente lo abria, en silencio y sin que nadie se enterara.
+//
+//    Ahora falla CERRADO: sin secreto configurado no entra nadie. Es la misma
+//    forma que ya tenian `api/contador.js` (`if (!secreto) return false`) y
+//    `api/push-enviar.js` (`if (!SECRET || …)`). De los cuatro endpoints con
+//    secreto, este era el unico que no lo hacia.
+//
+// 2. EL SECRETO VIAJABA EN LA DIRECCION. Se aceptaba `?secret=…`, y los cinco
+//    llamadores del panel lo mandaban asi, con lo que quedaba escrito en los
+//    registros de Vercel, en el historial del navegador y en cualquier
+//    intermediario por el que pasara. Una URL se guarda en sitios donde una
+//    cabecera no.
+//
+//    Ya no se acepta. El cron de Vercel NUNCA uso esa via —`vercel.json` lo
+//    llama sin query y Vercel manda el `Authorization: Bearer` por su cuenta
+//    cuando existe `CRON_SECRET`—, asi que quitarla no puede romper la
+//    cobranza; comprobado el 28 nov 2026 contra produccion, donde las dos vias
+//    con credencial invalida ya devolvian 401.
+//
+// La comparacion es de tiempo constante. Contra un secreto de este tamano por
+// HTTP es casi teorico, pero `api/whatsapp.js` ya lo hace asi y tener dos
+// criterios en el mismo `api/` es como se cuela el flojo.
+function autorizado(headers, secreto) {
+  if (!secreto) return false;                       // falla CERRADO
+  const esperado = String(secreto).trim();
+  if (!esperado) return false;                      // una variable vacia tampoco abre
+  // Se recorta ANTES de quitar el «Bearer»: con un espacio delante, el
+  // `^Bearer` no mordia y la cabecera entera se tomaba por secreto. El codigo
+  // viejo tenia el mismo filo; no es una regresion, pero se va. Recortar el
+  // espaciado de una cabecera no es ser laxo con la credencial: el secreto se
+  // sigue comparando entero y en tiempo constante.
+  const h = (headers && (headers.authorization || headers.Authorization)) || '';
+  const dado = String(h).trim().replace(/^Bearer\s+/i, '').trim();
+  if (!dado) return false;
+  const a = Buffer.from(dado, 'utf8');
+  const b = Buffer.from(esperado, 'utf8');
+  if (a.length !== b.length) return false;          // timingSafeEqual lanza si difieren
+  return timingSafeEqual(a, b);
+}
+
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -109,14 +161,8 @@ module.exports = async (req, res) => {
 
   const Q = getQuery(req);
 
-  // Auth: Bearer CRON_SECRET (cron) o ?secret= (manual). Recorta espacios.
-  if (CRON_SECRET) {
-    const expected = String(CRON_SECRET).trim();
-    const secretParam = String(Q.secret || '').trim();
-    const bearer = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
-    if (secretParam !== expected && bearer !== expected) {
-      res.status(401).json({ ok: false, error: 'No autorizado' }); return;
-    }
+  if (!autorizado(req.headers, CRON_SECRET)) {
+    res.status(401).json({ ok: false, error: 'No autorizado' }); return;
   }
   if (!SUPA_URL || !SUPA_SR) {
     res.status(500).json({ ok: false, error: 'Faltan variables de Supabase' }); return;
@@ -238,3 +284,7 @@ module.exports = async (req, res) => {
     res.status(500).json({ ok: false, error: e.message });
   }
 };
+
+// Exportado para que la prueba pueda llamarlo sin levantar el endpoint,
+// igual que `api/contador.js` exporta el suyo (`tools/probar-contador.mjs`).
+module.exports.autorizado = autorizado;
