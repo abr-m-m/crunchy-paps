@@ -3,6 +3,21 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
+<!-- Verificacion del dominio ante Meta (29 nov 2026). Demuestra que
+     crunchypaps.mx es nuestro, que es el requisito para añadirlo como dominio
+     de confianza del portfolio comercial.
+
+     TIENE QUE QUEDARSE AQUI, EN EL <head> DEL HTML ESTATICO. Meta lo dice en su
+     propia pantalla: la verificacion FALLA si la etiqueta esta fuera del <head>
+     o si la pone JavaScript al cargar. No moverla a un script ni generarla.
+
+     No es un secreto: este codigo esta pensado para leerse en el HTML publico,
+     asi que vive bien en un repositorio publico.
+
+     Se puede quitar una vez verificado el dominio sin perder la verificacion
+     -lo dice la ayuda de Meta-, pero se queda: quitarla no gana nada y el dia
+     que haya que reverificar, ya esta. -->
+<meta name="facebook-domain-verification" content="3nskzw43s4a8knsii1vq7eymbuho3i" />
 <title>Crunchy Paps — Pide tus papas</title>
 <!-- Conexiones adelantadas (19 sep 2026): TLS con Supabase y Google Fonts mientras
      baja el HTML. El host de producción ya está escrito más abajo (CP_PROD_URL);
