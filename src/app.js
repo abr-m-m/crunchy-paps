@@ -1246,17 +1246,7 @@ async function cargarCatalogo(forzarFresh) {
   renderTabs();
   renderCatalogo();
 
-  // Poblar select granel
-  const sel = document.getElementById('granel-sabor');
-  sel.innerHTML = '<option value="">Elige sabor</option>';
-  // Del catalogo, no de una lista escrita a mano: ofrecia `Natural` y `Adobada`,
-  // que no existen en la base, asi que vender granel de esos dos sabores era
-  // mandar un sabor inventado.
-  getSabores().forEach(s => {
-    const opt = document.createElement('option');
-    opt.value = s; opt.textContent = s;
-    sel.appendChild(opt);
-  });
+  poblarSelectGranel();
 
   // 1) Intentar cache localStorage si no se pidió fresh
   if (!forzarFresh) {
@@ -1330,6 +1320,35 @@ function getSabores() {
       if (oa !== ob) return oa - ob;          // Infinity contra Infinity es igual: empatan y decide el nombre
       return a.localeCompare(b, 'es');
     });
+}
+
+// El selector de sabor del granel sale del CATALOGO, no de una lista escrita a
+// mano: la de antes ofrecia `Natural` y `Adobada`, dos sabores que no existen
+// en la base, asi que vender granel de cualquiera de los dos era mandar un
+// sabor inventado.
+//
+// Y se repuebla cada vez que cambia el catalogo, no solo al arrancar. Visto en
+// PRODUCCION el 28 nov 2026, despues de desplegar: se llenaba una sola vez, en
+// el instante en que el catalogo todavia era el de respaldo —el que no trae
+// `orden`—, asi que salia en orden alfabetico mientras las pestañas de arriba
+// salian en el orden de la base. Los nombres ya eran los buenos; lo que no
+// cuadraba era el orden, y dos listas del mismo sabor ordenadas distinto en la
+// misma pantalla es justo lo que hace dudar de las dos.
+//
+// Conserva lo que el usuario tenga elegido: repintar no es motivo para
+// borrarle la seleccion.
+function poblarSelectGranel() {
+  const sel = document.getElementById('granel-sabor');
+  if (!sel) return;
+  const elegido = sel.value;
+  const sabores = getSabores();
+  sel.innerHTML = '<option value="">Elige sabor</option>';
+  sabores.forEach(s => {
+    const opt = document.createElement('option');
+    opt.value = s; opt.textContent = s;
+    sel.appendChild(opt);
+  });
+  if (elegido && sabores.includes(elegido)) sel.value = elegido;
 }
 
 // v2.7: detectar si hay bebidas para mostrar como tab
@@ -1436,6 +1455,10 @@ window.renderTabs = function() {
     </button>`;
   }
   document.getElementById('tabs').innerHTML = html;
+  // Aqui y no en los cuatro puntos donde se asigna `catalogo`: por renderTabs
+  // pasa todo cambio de catalogo, y cuatro enganches son cuatro sitios donde
+  // olvidarlo (regla 59).
+  poblarSelectGranel();
   if (window.renderTabsPresentacion) window.renderTabsPresentacion();
 }
 
