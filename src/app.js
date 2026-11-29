@@ -286,7 +286,41 @@ function pintarBannerCatalogo() {
   if (tag) tag.innerHTML = b.tag;
   if (tit) tit.innerHTML = b.titulo;
 }
-const SABORES_ORDER = ['Natural','Adobada','Feroz','Habanero','Queso Jalapeño','Queso Cheddar','Crunchy Mix'];
+// ─────────────────────────────────────────────────────────────────────────────
+// 28 nov 2026. Esta lista era el ORDEN y el NOMBRE de los sabores, y como
+// nombre estaba MAL: decía `Natural` y `Adobada` cuando la base dice
+// `Naturales` y `Adobada Hot`. No fallaba: elegía mal en silencio. El catálogo
+// del consumidor abría en «Adobada Hot» —porque `indexOf` devuelve -1 para un
+// nombre que no está y el -1 lo manda al principio— escondiendo seis sabores
+// de siete, y el selector de granel ofrecía dos sabores que no existen.
+//
+// El arreglo de fondo no es corregir las dos palabras: es que el navegador
+// deje de opinar. LA BASE YA SABE EL ORDEN, en `productos.orden` —Naturales 1,
+// Feroz 2, Adobada Hot 3, Habanero 4, Queso Cheddar 5, Crunchy Mix y Queso
+// Jalapeño 6—, y ni siquiera coincidía con esta lista, que ponía Adobada
+// segunda. Así que `getSabores`, el selector de granel y `ordenarProductos`
+// preguntan ahora al catálogo, y Abraham cambia el orden desde `/productos`
+// sin tocar código.
+//
+// Lo único que queda aquí es el catálogo de ÚLTIMO RECURSO: lo que se pinta
+// durante el instante anterior a que lleguen los productos de verdad, y si no
+// llegan nunca. Por eso cambia de nombre: ya no ordena nada, solo rellena.
+// Los nombres van como en la base, porque enseñar un sabor que no existe es
+// peor que no enseñar ninguno.
+const SABORES_DE_RESPALDO = ['Naturales','Feroz','Adobada Hot','Habanero','Queso Cheddar','Crunchy Mix','Queso Jalapeño'];
+
+// El orden de un sabor es el menor `orden` de sus productos. Un sabor nuevo sin
+// `orden` cae al FINAL y no al principio: lo contrario es lo que puso «Adobada
+// Hot» de primera durante vuelta y media.
+function ordenDeSabor(sabor) {
+  let min = Infinity;
+  for (const p of catalogo) {
+    if (p.sabor !== sabor) continue;
+    const o = (p.orden != null) ? Number(p.orden) : NaN;
+    if (!Number.isNaN(o) && o < min) min = o;
+  }
+  return min;
+}
 // Rediseno visual, paso 3: en pantalla cada sabor es un punto de color, no un
 // emoji. El nombre va al lado siempre; el color solo acelera el reconocimiento.
 const SABOR_COLOR   = { 'Natural':'#E5B312','Adobada':'#B5432E','Feroz':'#FF6A00','Habanero':'#E8242A','Queso Jalapeño':'#7CB342','Queso Cheddar':'#F5A623','Crunchy Mix':'mix' };
@@ -1027,7 +1061,11 @@ async function intentarRestaurarSesion() {
   if (esVendedor) cargarPanel().catch(() => {});
 
   // Sesión encontrada — restaurar sin OTP
-  if (!saborActivo) saborActivo = SABORES_ORDER[0];
+  // 28 nov 2026: el catalogo ABRE EN TODO. Antes arrancaba en un sabor —y en
+  // uno que la base ni siquiera tiene—, asi que la primera pantalla del
+  // consumidor le escondia seis de siete. `__todos` es una pestaña que YA
+  // existia; solo no era la de por omision.
+  if (!saborActivo) saborActivo = '__todos';
   const telDisp = telefonoVerif.replace(/(\d{2})(\d{4})(\d{4})/, '$1 $2 $3');
   const hNombre = document.getElementById('h-nombre');
   const hTipo   = document.getElementById('h-tipo');
@@ -1200,14 +1238,21 @@ async function cargarCatalogo(forzarFresh) {
   });
   // Siempre arrancar con catálogo local para mostrar algo de inmediato
   catalogo = generarCatalogoLocal();
-  if (!saborActivo) saborActivo = SABORES_ORDER[0];
+  // 28 nov 2026: el catalogo ABRE EN TODO. Antes arrancaba en un sabor —y en
+  // uno que la base ni siquiera tiene—, asi que la primera pantalla del
+  // consumidor le escondia seis de siete. `__todos` es una pestaña que YA
+  // existia; solo no era la de por omision.
+  if (!saborActivo) saborActivo = '__todos';
   renderTabs();
   renderCatalogo();
 
   // Poblar select granel
   const sel = document.getElementById('granel-sabor');
   sel.innerHTML = '<option value="">Elige sabor</option>';
-  SABORES_ORDER.forEach(s => {
+  // Del catalogo, no de una lista escrita a mano: ofrecia `Natural` y `Adobada`,
+  // que no existen en la base, asi que vender granel de esos dos sabores era
+  // mandar un sabor inventado.
+  getSabores().forEach(s => {
     const opt = document.createElement('option');
     opt.value = s; opt.textContent = s;
     sel.appendChild(opt);
@@ -1267,7 +1312,7 @@ function generarCatalogoLocal() {
     {id:'1kg',gramos:1000,pc:220,pt:152,pr:165,pm:220},
   ];
   let id=1;
-  SABORES_ORDER.forEach(sabor => {
+  SABORES_DE_RESPALDO.forEach(sabor => {
     pres.forEach(p => {
       prods.push({ id, sabor, presentacion:p.id, gramos:p.gramos,
         precio_consumidor:p.pc, precio_tienda:p.pt, precio_restaurante:p.pr, precio_mostrador:p.pm,
@@ -1280,7 +1325,11 @@ function generarCatalogoLocal() {
 
 function getSabores() {
   return [...new Set(catalogo.filter(p=>p.tipo_venta===1 && (p.categoria||'papa')==='papa').map(p=>p.sabor))]
-    .sort((a,b) => SABORES_ORDER.indexOf(a) - SABORES_ORDER.indexOf(b));
+    .sort((a,b) => {
+      const oa = ordenDeSabor(a), ob = ordenDeSabor(b);
+      if (oa !== ob) return oa - ob;          // Infinity contra Infinity es igual: empatan y decide el nombre
+      return a.localeCompare(b, 'es');
+    });
 }
 
 // v2.7: detectar si hay bebidas para mostrar como tab
@@ -1359,8 +1408,18 @@ window.renderTabs = function() {
   // Si ya no hay promociones vivas, la pestaña desaparece y con ella el filtro.
   const hayPromos = Array.isArray(_promocionesVivas) && _promocionesVivas.length > 0;
   if (saborActivo === '__promo' && !hayPromos) saborActivo = '';
+  // Cuando el sabor activo no vale —no hay ninguno todavía, o el que había
+  // dejó de existir— se cae a «Todos», no al primero de la lista. Este es EL
+  // sitio donde se decide, y por eso se arregla aquí y no solo en los dos
+  // puntos que fijan el sabor inicial: cualquier camino nuevo hereda la
+  // decisión buena en vez de tener que acordarse de ella (regla 59).
+  //
+  // Y «En promoción» NO se elige sola aunque exista y esté primera en la
+  // barra: en staging salía activa y escondía el catálogo igual que el fallo
+  // que se está arreglando. La promoción es una pestaña a la que se entra, no
+  // la puerta. El catálogo abre en todo.
   if (!saborActivo || (saborActivo !== '__bebidas' && saborActivo !== '__promo' && saborActivo !== '__todos' && !sabores.includes(saborActivo))) {
-    saborActivo = sabores[0] || '';
+    saborActivo = '__todos';
   }
   let html = '';
   if (hayPromos) {
@@ -1623,7 +1682,7 @@ function aplicarModoVenta() {
 }
 
 function ordenarProductos(arr) {
-  const idx = s => { const i = SABORES_ORDER.indexOf(s); return i === -1 ? 999 : i; };
+  const idx = s => ordenDeSabor(s);
   return arr.slice().sort((a, b) => {
     const oa = (a.orden != null ? a.orden : 999), ob = (b.orden != null ? b.orden : 999);
     if (oa !== ob) return oa - ob;
