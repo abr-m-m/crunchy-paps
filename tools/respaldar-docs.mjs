@@ -109,6 +109,21 @@ const esBinario = (ruta) => BINARIOS.some((e) => ruta.endsWith(e));
 // basura binaria que cambia cada vez que alguien abre el libro y no respalda
 // nada. Se salta por el prefijo, no por la extensión, porque la extensión es
 // la del libro de verdad.
+// 28 nov 2026, el reverso del mismo asunto. La sesión del mapa general de
+// `C:\Proyectos` encontró TRES de estos todavía versionados en el espejo y
+// dedujo que el filtro no existía. No era eso: el filtro de aquí arriba
+// funciona, y ninguno de los tres seguía en el origen. Eran restos de ANTES —
+// uno del 25 de octubre y dos del 22 de noviembre, el día en que se escribió
+// esta guarda—, y el respaldo nunca los quitó por una razón que conviene dejar
+// dicha, porque es lo primero que alguien querrá «arreglar»:
+//
+//   ESTE GUION SOLO AÑADE Y ACTUALIZA. NUNCA BORRA, Y ASÍ SE QUEDA.
+//
+// Un respaldo que borra en el espejo lo que desapareció del origen deja de ser
+// un respaldo: un `rm` accidental aquí se propagaría a la única copia que
+// queda. El precio de esa decisión es exactamente este, un resto que hay que
+// quitar a mano de vez en cuando, y es el barato de los dos.
+// Los tres se quitaron a mano el 28 nov 2026 (`47e10b5` en crunchy-paps-docs).
 const esTemporalDeOffice = (nombre) => nombre.startsWith('~$');
 
 const listarCarpeta = ({ ruta, ext }) => {
