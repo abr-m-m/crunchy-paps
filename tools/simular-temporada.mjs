@@ -114,7 +114,13 @@ if (REF === PRODUCCION) {
 }
 
 const sql = (consulta) => {
-  const f = path.join(os.tmpdir(), `sim-${Date.now()}.sql`);
+  // El PID va en el nombre, y no solo el reloj. `tools/mapa-trabajo.py` acaba
+  // de costar tres corridas con tres sintomas distintos por esto mismo
+  // (73e96cf): con dos sesiones sobre el mismo checkout, un temporal de
+  // nombre fijo es una variable global entre procesos y cada CLI corre la
+  // consulta de la ajena. Alli revento por suerte, porque las columnas no
+  // coincidian; dos consultas parecidas habrian devuelto filas plausibles.
+  const f = path.join(os.tmpdir(), `sim-${process.pid}-${Date.now()}.sql`);
   writeFileSync(f, consulta, 'utf8');
   const salida = execFileSync('supabase',
     ['db', 'query', '--linked', '--project-ref', REF, '-f', f],
