@@ -103,7 +103,16 @@ def sql(consulta: str):
     """Lee produccion. Decodifica UTF-8 explicitamente: en Windows, subprocess
     con text=True usa la pagina de codigos del sistema y deja «dueño» como
     «dueÃ±o» -ya casi llego asi una funcion a produccion el 21 nov 2026-."""
-    ruta = os.path.join(os.environ.get('TEMP', '/tmp'), '_mapa_trabajo.sql')
+    # EL NOMBRE LLEVA EL PID, Y NO ES COSMETICO. Era fijo, y el 29 nov 2026 dos
+    # sesiones de Claude Code corrieron esto A LA VEZ sobre el mismo checkout:
+    # una escribia su consulta, la otra la pisaba, y cada CLI ejecutaba la
+    # consulta de la otra. Reventó de tres formas distintas en tres corridas
+    # --0 filas, «el mapa contradice a la base», y un KeyError--, pero LO
+    # PELIGROSO NO ES QUE REVIENTE: dos consultas con columnas parecidas habrian
+    # devuelto filas plausibles y el mapa habria MENTIDO EN SILENCIO, que es
+    # justo lo que este archivo existe para impedir.
+    ruta = os.path.join(os.environ.get('TEMP', '/tmp'),
+                        '_mapa_trabajo_%d.sql' % os.getpid())
     io.open(ruta, 'w', encoding='utf-8', newline='\n').write(consulta)
     salida = subprocess.run(
         ['supabase', 'db', 'query', '--linked', '--project-ref', REF, '-f', ruta],

@@ -57,7 +57,12 @@ def sql(consulta: str, ref: str = PROD, etiqueta: str = 'excel'):
     esperaba y gritar si no cuadran (regla 31: una medida que no puede decirte
     si llego no es una medida). Nunca «no hay datos» en silencio.
     """
-    ruta = os.path.join(os.environ.get('TEMP', '/tmp'), '_%s.sql' % etiqueta)
+    # Con el PID: un nombre fijo hace que dos procesos a la vez se pisen la
+    # consulta y cada uno ejecute la del otro (le paso al mapa el 29 nov 2026,
+    # con dos sesiones sobre el mismo checkout). Lo malo no es reventar: es
+    # devolver filas plausibles de OTRA consulta.
+    ruta = os.path.join(os.environ.get('TEMP', '/tmp'),
+                        '_%s_%d.sql' % (etiqueta, os.getpid()))
     io.open(ruta, 'w', encoding='utf-8', newline='\n').write(consulta)
     salida = subprocess.run(
         ['supabase', 'db', 'query', '--linked', '--project-ref', ref, '-f', ruta],
