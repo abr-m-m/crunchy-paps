@@ -494,9 +494,18 @@ def ensanchar(ws):
             necesario[letra] = max(necesario.get(letra, 0), len(v))
     for letra, largo in necesario.items():
         actual = ws.column_dimensions[letra].width or 8.43
-        # +2 de aire para la negrita de las cabeceras. Tope de 46: una columna
-        # mas ancha que eso deja de ser una tabla y se vuelve un parrafo.
-        ws.column_dimensions[letra].width = min(46, max(actual, largo + 2))
+        # EL TOPE LIMITA EL CRECIMIENTO, NO EL ANCHO FINAL. Escrito como
+        # `min(46, max(actual, ...))` esta linea BAJA una columna que alguien
+        # puso mas ancha a proposito; lo cazo el gemelo de este codigo en
+        # `historico/modelo.py` el 29 nov 2026, donde estrechaba de 72 a 48 la
+        # columna de las notas. AQUI TAMBIEN MORDIA, y supuse lo contrario antes
+        # de medirlo: la columna C de "Parametros" esta puesta a 70 a mano --son
+        # las notas "por que ese numero"-- y esta linea la estrechaba a 46 en
+        # cada corrida. Lo dijo la comprobacion, no el razonamiento (regla 17:
+        # la hipotesis comoda se prueba con la consulta que podria refutarla).
+        # El tope sigue valiendo para lo que CRECE: mas de 46 deja de ser tabla.
+        # +2 de aire para la negrita de las cabeceras.
+        ws.column_dimensions[letra].width = max(actual, min(46, largo + 2))
 
 
 def main():
