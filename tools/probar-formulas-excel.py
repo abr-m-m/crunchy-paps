@@ -45,6 +45,7 @@ ARIDAD = {
     'ROUND': (2, 2), 'ROUNDUP': (2, 2), 'ROUNDDOWN': (2, 2), 'ABS': (1, 1),
     'TEXT': (2, 2), 'AVERAGE': (1, 255), 'COUNT': (1, 255), 'COUNTA': (1, 255),
     'SUMPRODUCT': (1, 255), 'INT': (1, 1), 'CEILING': (2, 2), 'FLOOR': (2, 2),
+    'INDEX': (2, 4), 'MATCH': (2, 3), 'VLOOKUP': (3, 4), 'IFS': (2, 254),
 }
 
 DESESCAPE = [('&lt;', '<'), ('&gt;', '>'), ('&quot;', '"'), ('&apos;', "'")]

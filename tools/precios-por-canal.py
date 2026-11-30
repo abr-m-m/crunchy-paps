@@ -37,6 +37,10 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from excel_comun import aplicar_formato  # noqa: E402
+from excel_comun import sql as sql_comun  # noqa: E402
+
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SALIDA = os.path.join(RAIZ, 'mapa-trabajo', 'Precios-por-canal.xlsx')
 
@@ -83,21 +87,8 @@ F_CAB = Font(name=LETRA, bold=True, color='FFFFFF')   # cabecera de columna: sob
 
 
 def sql(consulta: str):
-    """Lee produccion. Decodifica UTF-8 explicitamente: en Windows, subprocess
-    con text=True usa la pagina de codigos del sistema."""
-    import subprocess
-    ruta = os.path.join(os.environ.get('TEMP', '/tmp'), '_precios_canal.sql')
-    io.open(ruta, 'w', encoding='utf-8', newline='\n').write(consulta)
-    salida = subprocess.run(
-        ['supabase', 'db', 'query', '--linked', '--project-ref', REF, '-f', ruta],
-        capture_output=True).stdout.decode('utf-8', 'replace')
-    if '{' not in salida:
-        return []
-    try:
-        import json
-        return json.loads(salida[salida.index('{'):salida.rindex('}') + 1]).get('rows') or []
-    except ValueError:
-        return []
+    """Envoltorio del comun, que fija el proyecto de este generador."""
+    return sql_comun(consulta, REF, 'precios_canal')
 
 
 def medir():
@@ -466,58 +457,16 @@ def hoja_techo(wb, ref, fila_costo, vol):
     ws.merge_cells(start_row=r, start_column=1, end_row=r + 2, end_column=7)
 
 
-def ensanchar(ws):
-    """La otra mitad de «nada de ajuste de texto»: si algo no cabe, se ENSANCHA
-    LA COLUMNA. Apagar el ajuste sin esto solo cambia una fea por otra — antes
-    una frase se partia en una torre de letras, y ahora se cortaria.
-
-    Mide solo el TEXTO DE VERDAD: ni formulas (Excel ensena el resultado, no el
-    `=ROUND(...)`, y medir el fuente dio 22 falsas alarmas al comprobarlo) ni
-    celdas fusionadas (el titulo de una hoja ocupa toda la fila; medirlo
-    ensancharia la columna A a 300). Solo sube anchos, nunca los baja: los que
-    ya estaban puestos a mano son una decision, no un accidente.
-    """
-    fusionadas = set()
-    for rango in ws.merged_cells.ranges:
-        for fila in ws[str(rango)]:
-            for c in fila:
-                fusionadas.add(c.coordinate)
-    necesario = {}
-    for fila in ws.iter_rows():
-        for c in fila:
-            v = c.value
-            if not isinstance(v, str) or v.startswith('='):
-                continue
-            if c.coordinate in fusionadas:
-                continue
-            letra = get_column_letter(c.column)
-            necesario[letra] = max(necesario.get(letra, 0), len(v))
-    for letra, largo in necesario.items():
-        actual = ws.column_dimensions[letra].width or 8.43
-        # EL TOPE LIMITA EL CRECIMIENTO, NO EL ANCHO FINAL. Escrito como
-        # `min(46, max(actual, ...))` esta linea BAJA una columna que alguien
-        # puso mas ancha a proposito; lo cazo el gemelo de este codigo en
-        # `historico/modelo.py` el 29 nov 2026, donde estrechaba de 72 a 48 la
-        # columna de las notas. AQUI TAMBIEN MORDIA, y supuse lo contrario antes
-        # de medirlo: la columna C de "Parametros" esta puesta a 70 a mano --son
-        # las notas "por que ese numero"-- y esta linea la estrechaba a 46 en
-        # cada corrida. Lo dijo la comprobacion, no el razonamiento (regla 17:
-        # la hipotesis comoda se prueba con la consulta que podria refutarla).
-        # El tope sigue valiendo para lo que CRECE: mas de 46 deja de ser tabla.
-        # +2 de aire para la negrita de las cabeceras.
-        ws.column_dimensions[letra].width = max(actual, min(46, largo + 2))
+# `ensanchar` y la pasada final de fuente viven en `tools/excel_comun.py`.
+# Estaban COPIADAS aqui y en `historico/modelo.py`, y el 29 nov 2026 se
+# separaron: arregle en una el tope de ancho que estrechaba columnas y
+# escribi en la otra que "aqui no muerde" sin medirlo -- y si mordia.
 
 
 def main():
     costos, base, precios, vol = medir()
     wb = Workbook()
     wb.remove(wb.active)
-    # LA FUENTE POR OMISION, y es la linea que de verdad decide. Este libro
-    # escribe cientos de celdas y a la mayoria no se les pone fuente a mano: sin
-    # esto saldrian en Calibri y solo los titulos en Bahnschrift, que es peor
-    # que no haberlo cambiado. Tocando el estilo «Normal» se cambian todas de
-    # una vez, incluidas las que escriba cualquier hoja que se añada manana.
-    wb._named_styles['Normal'].font = Font(name=LETRA, size=11)
     ref = hoja_parametros(wb, costos, base)
     fila_costo = hoja_medido(wb, costos, base, precios, vol)
     hoja_decision(wb, ref, fila_costo)
@@ -525,23 +474,7 @@ def main():
     wb._sheets.sort(key=lambda s: ['Decisión', 'Parámetros', 'Medido',
                                    'Techo del freidor'].index(s.title))
     os.makedirs(os.path.dirname(SALIDA), exist_ok=True)
-    # ── La pasada final de fuente ──────────────────────────────────────────
-    # Cambiar el estilo «Normal» NO basta, y se vio mirando el archivo: de 530
-    # celdas, 324 seguian en Calibri. La razon es de openpyxl — en cuanto a una
-    # celda se le pone un relleno, una alineacion o un formato de numero, queda
-    # apuntando a la fuente numero 0 de la tabla, que es la Calibri que nacio
-    # con el libro; el estilo «Normal» solo manda en las celdas que nadie toco.
-    # Asi que al final se recorren todas y se les impone la FAMILIA,
-    # conservando lo que cada una quiso decir: negrita, tamanio y color.
-    for hoja in wb.worksheets:
-        ensanchar(hoja)
-        for fila in hoja.iter_rows():
-            for celda in fila:
-                f = celda.font
-                celda.font = Font(name=LETRA, size=f.size, bold=f.bold,
-                                  italic=f.italic, color=f.color,
-                                  underline=f.underline)
-
+    aplicar_formato(wb)
     wb.save(SALIDA)
     print('\n  %s' % SALIDA)
     print('  Leído de %s. El costo NO se calcula aquí: se pregunta a `costo_sku`.\n'
