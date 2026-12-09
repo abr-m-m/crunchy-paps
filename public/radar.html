@@ -14,21 +14,9 @@
    superficies casi planas, y la lista de especificacion (etiqueta a la
    izquierda, valor a la derecha, divisor de 1px) para las cifras de cada reel. */
 :root{
-  --papel:#f7f6f2; --panel:#fffffe; --tinta:#14150f; --tinta2:#5d6055; --linea:#dedbd0;
-  --amarillo:#ffd200; --sombra:0 1px 2px rgba(20,21,15,.06);
+  --papel:#F4F1EC; --panel:#FFFFFF; --tinta:#1A1714; --tinta2:#56524C; --linea:#E2DDD4;
+  --amarillo:#E5B312; --sombra:0 1px 2px rgba(20,21,15,.06);
   --aviso:#b3261e; --aviso-s:#fdeceb;
-}
-@media (prefers-color-scheme: dark){
-  :root:not([data-theme="light"]){
-    --papel:#0e0e0e; --panel:#202020; --tinta:#ededed; --tinta2:#a0a0a0; --linea:#3d3d3d;
-    --sombra:0 1px 2px rgba(0,0,0,.4);
-    --aviso:#ff6b6b; --aviso-s:#3a1512;
-  }
-}
-:root[data-theme="dark"]{
-  --papel:#0e0e0e; --panel:#202020; --tinta:#ededed; --tinta2:#a0a0a0; --linea:#3d3d3d;
-  --sombra:0 1px 2px rgba(0,0,0,.4);
-  --aviso:#ff6b6b; --aviso-s:#3a1512;
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--papel);color:var(--tinta);font-family:Inter,system-ui,sans-serif;font-size:15px;line-height:1.5}
