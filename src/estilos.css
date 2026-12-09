@@ -579,6 +579,24 @@ select.inp { appearance: none; cursor: pointer; }
   transition:background 0.2s;
 }
 .btn-wpp:hover { background:#1ebe5d; }
+/* «¿Dudas? Escríbenos» al pie del catálogo. 8 dic 2026: el número del negocio
+   llevaba meses en WHATSAPP_NUM pero no tenía WhatsApp, así que no había a
+   dónde mandar a nadie. Hoy contesta el agente. */
+.escribenos {
+  margin:24px 20px calc(76px + env(safe-area-inset-bottom)); padding:16px;
+  background:var(--gris); border:1px solid var(--gris3); border-radius:16px;
+  text-align:center;
+}
+.escribenos .esc-txt { font-size:0.82rem; font-weight:500; color:var(--suave2); margin-bottom:12px; }
+.btn-escribenos {
+  width:100%; min-height:48px; border-radius:999px;
+  background:transparent; border:1px solid var(--gris3); color:var(--blanco);
+  font-family:'Inter',sans-serif; font-weight:600; font-size:0.9rem; cursor:pointer;
+  display:flex; align-items:center; justify-content:center; gap:8px;
+  transition:border-color 0.2s;
+}
+.btn-escribenos:hover { border-color:var(--verde); }
+.btn-escribenos svg { width:18px; height:18px; fill:var(--verde); flex-shrink:0; }
 .btn-wpp:disabled { background:var(--ok-br); color:#2a5a2a; cursor:not-allowed; }
 .btn-wpp svg { width:18px; height:18px; fill:white; flex-shrink:0; }
 .wpp-opt-lbl { font-size:0.68rem; font-weight:600; color:#444; margin-top:6px; text-align:center; }

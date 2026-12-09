@@ -6310,6 +6310,15 @@ window.editarMiPedido = function () {
 
 // Enlace «Abrir WhatsApp» del motivo de no-edición: sin await entre el clic y abrir la pestaña
 // (no aplica la regla 51 aquí), así que basta pasar null como ventana (patrón de panel.js:167).
+// Puerta del agente desde el catalogo. Sin await entre el clic y abrir la
+// pestaña (regla 51), asi que basta pasar null como ventana.
+window.escribirAlAgente = function () {
+  track('contacto_whatsapp', { origen: 'catalogo' });
+  const msg = 'Hola, tengo una duda sobre los productos de Crunchy Paps';
+  irAWhatsApp(null, `https://wa.me/${WHATSAPP_NUM}?text=${encodeURIComponent(msg)}`);
+  return false;
+};
+
 window.editarMiPedidoWpp = function () {
   const p = _trackingPedidoActual; if (!p) return false;
   const msg = 'Hola, quiero cambiar mi pedido ' + (p.consecutivo || '');
