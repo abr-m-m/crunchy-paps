@@ -6312,8 +6312,8 @@ window.editarMiPedido = function () {
 // (no aplica la regla 51 aquí), así que basta pasar null como ventana (patrón de panel.js:167).
 // Puerta del agente desde el catalogo. Sin await entre el clic y abrir la
 // pestaña (regla 51), asi que basta pasar null como ventana.
-window.escribirAlAgente = function () {
-  track('contacto_whatsapp', { origen: 'catalogo' });
+window.escribirAlAgente = function (origen) {
+  track('contacto_whatsapp', { origen: origen || 'catalogo' });
   const msg = 'Hola, tengo una duda sobre los productos de Crunchy Paps';
   irAWhatsApp(null, `https://wa.me/${WHATSAPP_NUM}?text=${encodeURIComponent(msg)}`);
   return false;

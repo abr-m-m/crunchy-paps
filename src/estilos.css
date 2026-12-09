@@ -596,7 +596,21 @@ select.inp { appearance: none; cursor: pointer; }
   transition:border-color 0.2s;
 }
 .btn-escribenos:hover { border-color:var(--verde); }
-.btn-escribenos svg { width:18px; height:18px; fill:var(--verde); flex-shrink:0; }
+.btn-escribenos .ico-wpp { width:20px; height:20px; fill:var(--verde); flex-shrink:0; }
+/* La fila de arriba. Discreta a proposito: el acento solido de esta pantalla
+   es el carrito, y la guia permite UNO. Aqui el color solo vive en el logo. */
+.esc-arriba {
+  display:flex; align-items:center; gap:10px; width:calc(100% - 40px);
+  margin:12px 20px 0; padding:12px 14px; min-height:48px;
+  background:var(--gris); border:1px solid var(--gris3); border-radius:999px;
+  font-family:'Inter',sans-serif; font-size:0.84rem; color:var(--blanco);
+  text-align:left; cursor:pointer; transition:border-color 0.2s;
+}
+.esc-arriba:hover { border-color:var(--verde); }
+.esc-arriba .ico-wpp { width:20px; height:20px; fill:var(--verde); flex-shrink:0; }
+.esc-arriba-t { flex:1; font-weight:500; }
+.esc-arriba-t b { font-weight:700; }
+.esc-arriba-f { color:var(--suave2); font-size:1.2rem; line-height:1; }
 .btn-wpp:disabled { background:var(--ok-br); color:#2a5a2a; cursor:not-allowed; }
 .btn-wpp svg { width:18px; height:18px; fill:white; flex-shrink:0; }
 .wpp-opt-lbl { font-size:0.68rem; font-weight:600; color:#444; margin-top:6px; text-align:center; }
