@@ -496,6 +496,9 @@ function sistema(id) {
     '- fecha_entrega: cuando le toca la entrega a quien escribe.',
     '- mis_pedidos: sus ultimos pedidos, con folio y estatus.',
     '- cotizar: el total de una lista de lineas.',
+    String(id && id.nivel || '').toLowerCase() !== 'mayorista'
+      ? '- club: el Crunchy Club. Las reglas y, si ya es cliente, su saldo y cada movimiento con su motivo.'
+      : '',
     puedePedir(id)
       ? '- crear_pedido: lo registra. Solo despues de cotizar Y de que el cliente confirme ese total.'
       : '',
@@ -547,6 +550,24 @@ function sistema(id) {
       ? 'Cuando el precio de un insumo cambie mucho, DILO con el porcentaje y con el costo por '
         + 'kilo nuevo. Que la papa suba 20% es una noticia del negocio, no un detalle.'
       : '',
+    // ── El Club ───────────────────────────────────────────────────────────
+    // Dos frases, no un reglamento: las REGLAS las trae la herramienta desde
+    // `get_lealtad_config`, que es de donde las saca la app. Escribir aqui «1
+    // punto por cada $10» seria rapido hoy y mentira el dia que Abraham lo
+    // cambie en su pantalla (regla 63).
+    //
+    // Lo que si va aqui es lo que la herramienta NO puede decir: que al
+    // mayorista no se le ofrece, y por que. Sin esta linea, un mayorista que
+    // pregunta por puntos recibe «no tengo herramienta», que suena a fallo.
+    String(id && id.nivel || '').toLowerCase() === 'mayorista'
+      ? 'El mayoreo NO acumula puntos del Crunchy Club, igual que no entra en promociones. Si '
+        + 'pregunta, dilo claro: no es que no puedas verlo, es que su nivel no acumula.'
+      : 'Del Crunchy Club no digas NADA de memoria -ni cuantos puntos da un peso, ni cuanto vale '
+        + 'un punto, ni cuando vencen-: todo eso sale de la herramienta club, que lo lee de donde '
+        + 'lo lee la app. Y si alguien dice que sus puntos bajaron o desaparecieron, MIRALO con '
+        + 'club antes de pasarlo con nadie: casi siempre hay una reversion por un pedido '
+        + 'cancelado o un vencimiento, y eso se contesta leyendole el folio y la fecha.',
+    '',
     // Cancelar mueve lote, caja, puntos y, con Stripe, un reembolso real. No es
     // una accion de chat.
     'NO puedes cancelar ni modificar un pedido ya hecho, ni cambiar una direccion, ni devolver dinero.',
@@ -1109,6 +1130,38 @@ function herramientasPara(id) {
   },
   ];
 
+  // ── El Crunchy Club ───────────────────────────────────────────────────────
+  // POR QUE EXISTE: el 10 dic Diego pregunto por sus puntos y el agente dijo
+  // «no tengo informacion sobre Crunchy Club», y al «tenia puntos y ahora veo
+  // 0» escalo. La respuesta estaba en la base: 595 puntos de un pedido que se
+  // cancelo, revertidos por el ledger. El sistema hizo lo correcto y nadie se
+  // lo dijo (cambios/2026-12-13-cuatro-huecos-del-agente.md).
+  //
+  // AL MAYORISTA NO SE LE OFRECE: no entra en el Club, como en promociones.
+  // Ofrecersela le daria un saldo de cero, que es cierto y engañoso a la vez —
+  // suena a que perdio puntos cuando es que nunca acumula. El prompt le dice
+  // la razon, asi que recibe una respuesta correcta sin tocar la base.
+  //
+  // Se la damos tambien a quien NO es cliente todavia: `wa_club(null)` devuelve
+  // las REGLAS sin saldo, que es justo lo que necesita quien pregunta «¿y eso
+  // que es?» antes de comprar.
+  if (String(id && id.nivel || '').toLowerCase() !== 'mayorista') {
+    lista.push({
+      name: 'club',
+      description: 'El Crunchy Club: como se ganan y se usan los puntos, y -si quien escribe ya es '
+        + 'cliente- su saldo y de donde sale cada movimiento. Usala SIEMPRE antes de decir un saldo, '
+        + 'una regla o por que cambio un numero: nunca contestes de memoria. '
+        + 'Los `movimientos` vienen del mas reciente al mas viejo y su `tipo` dice que paso: '
+        + '`generacion` son puntos ganados por un pedido, `reversion` se los quita porque ESE pedido '
+        + 'se cancelo, `canje` son puntos gastados en producto, `vencimiento` son puntos caducados, '
+        + '`reto` es el bono de un reto, y `ajuste` es un movimiento a mano. '
+        + 'Si alguien dice que le desaparecieron puntos, la respuesta esta casi siempre en una '
+        + '`reversion` o un `vencimiento`: leesela con su folio y su fecha en vez de escalar.',
+      strict: true,
+      input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+    });
+  }
+
   // AQUI se cierra el permiso de escribir. Para un consumidor, `crear_pedido` no
   // existe: no le llega en la peticion, asi que no es que el modelo "decida no
   // usarla". Un permiso que vive en una frase del prompt no es un permiso
@@ -1433,6 +1486,16 @@ async function correrHerramienta(nombre, entrada, id) {
       + `&id_cliente=eq.${encodeURIComponent(id.idCliente)}&order=id.desc&limit=5`, 'GET');
     if (!r.ok) return 'No pude leer los pedidos.';
     if (!Array.isArray(r.data) || !r.data.length) return 'Todavia no tiene ningun pedido.';
+    return JSON.stringify(r.data);
+  }
+
+  if (nombre === 'club') {
+    // El id lo resolvio `wa_identidad` con el `from` del webhook, que es lo
+    // unico que prueba posesion del numero. NUNCA viene del modelo: `club` no
+    // acepta un solo argumento, justo para que no pueda pedir los puntos de
+    // otro. Si no es cliente va null y el RPC devuelve solo las reglas.
+    const r = await transporte('rpc/wa_club', 'POST', { p_id_cliente: id.idCliente || null });
+    if (!r.ok || !r.data) return 'No pude leer el Crunchy Club.';
     return JSON.stringify(r.data);
   }
 

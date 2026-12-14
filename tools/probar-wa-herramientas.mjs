@@ -61,11 +61,25 @@ console.log('\nLa lista blanca esta cerrada, y depende de QUIEN escribe');
 // Las de lectura las tiene todo el mundo. `crear_pedido` ESCRIBE, y solo aparece
 // para quien puede pedir: a un consumidor no le llega en la peticion, asi que no
 // es que el modelo "decida no usarla" (regla 35).
-const LEEN = 'catalogo,cotizar,fecha_entrega,mis_pedidos';
-const PIDEN = 'catalogo,cotizar,crear_pedido,fecha_entrega,mis_pedidos';
+//
+// 13 dic 2026: entra `club`, y NO la tiene todo el mundo — el mayorista no
+// entra al Crunchy Club, igual que no entra en promociones. Por eso ya no
+// bastan dos listas: el mayorista es el unico que PIDE y no ve el Club, asi
+// que tiene la suya.
+//
+// Las tres listas se escriben A MANO, enteras y por nivel, a proposito: si se
+// calcularan llamando a las mismas condiciones que usa el codigo, esta prueba
+// repetiria en vez de medir (regla 63) y una herramienta nueva entraria sola
+// sin que nadie decidiera a quien se le ofrece. Que esta prueba se ponga en
+// rojo al añadir una herramienta ES su trabajo.
+const LEEN  = 'catalogo,club,cotizar,fecha_entrega,mis_pedidos';
+const PIDEN = 'catalogo,club,cotizar,crear_pedido,fecha_entrega,mis_pedidos';
+const MAYOR = 'catalogo,cotizar,crear_pedido,fecha_entrega,mis_pedidos';
 for (const p of PERFILES) {
   const nombres = herramientasPara(p).map((h) => h.name).sort().join(',');
-  const esperado = ['tienda', 'restaurante', 'mayorista'].includes(p.nivel) ? PIDEN : LEEN;
+  const esperado = p.nivel === 'mayorista' ? MAYOR
+    : ['tienda', 'restaurante'].includes(p.nivel) ? PIDEN
+    : LEEN;
   ok(nombres === esperado, `${p.nivel}${p.esCliente ? '' : ' (desconocido)'}: ${nombres}`);
 }
 
