@@ -67,6 +67,13 @@ const POR_DEFECTO = {
   // comportamiento de siempre.
   juntar_segundos: 6,
   mensaje_apagado: 'Ahorita no te puedo atender por aqui. Escribenos en crunchypaps.mx y te respondemos.',
+  // Lo UNICO que sale durante el silencio del escalado, y una sola vez por
+  // ventana. Vive aqui y no en la base por la misma razon que el prompt: es la
+  // frase que recibe un cliente en el peor momento de su conversacion, y un
+  // parrafo mal escrito en una tabla llega a el sin que nadie lo mire. Si algun
+  // dia se quiere editable desde /agente, hay que anadir la clave TAMBIEN a
+  // wa_ajustes() en SQL, o el formulario la pintaria vacia.
+  mensaje_en_espera: 'Tu mensaje ya quedo con el equipo y alguien te va a escribir. Por aqui no te contesto hasta entonces.',
 };
 
 // Estado de modulo, refrescado al principio de CADA peticion. En serverless no
@@ -898,6 +905,65 @@ function sigueCallado(calladoHasta, ahora) {
   return t > (ahora instanceof Date ? ahora.getTime() : Date.now());
 }
 
+// ── El acuse del silencio (13 dic 2026) ─────────────────────────────────────
+// POR QUE EXISTE: el 10 dic las dos primeras conversaciones de desconocidos
+// acabaron en escalado, y los dos clientes siguieron escribiendo sin recibir
+// nada. Diego mando «Sabras el nombre de la persona que atendera mi caso?» y
+// «Sigues ahi?», y los dos cayeron al vacio. Desde su lado no se distingue de
+// que le colgaron.
+//
+// Lo amargo es que este archivo ya tenia el argumento escrito DOS veces -el
+// comentario de `sigueCallado` aqui arriba, y el del interruptor de apagado mas
+// abajo, que SI contesta por la misma razon- y esta puerta devolvia
+// `callado: true` sin mandar nada. Regla 59: la regla aplicada en un sitio y
+// olvidada en el de al lado.
+//
+// Cuantas veces ya se acuso ESTE silencio. La fila del acuse lleva estampado el
+// `callado_hasta` al que pertenece, asi que la cuenta es exacta aunque alguien
+// cambie `callar_horas` entre el escalado y ahora: no se deduce la ventana, se
+// pregunta por ella. El filtro de fecha es solo para no barrer el historico —
+// el acuse se escribe entre el escalado y `callado_hasta`, y 72 h es el maximo
+// que permite `wa_rangos()`, asi que no puede quedar fuera.
+async function acusesDeEsteSilencio(telefono, calladoHasta) {
+  const desde = new Date(Date.now() - 72 * 3600 * 1000).toISOString();
+  const r = await supa('wa_mensajes?select=id'
+    + `&telefono=eq.${encodeURIComponent(telefono)}&direccion=eq.sale`
+    + `&fecha=gte.${encodeURIComponent(desde)}`
+    + '&herramientas->>tipo=eq.acuse'
+    + `&herramientas->>hasta=eq.${encodeURIComponent(calladoHasta)}`, 'GET');
+  // Si no se pudo contar, devuelve null y NO cero: cero significaria "seguro que
+  // no se ha acusado". `tocaAcusar` distingue las dos cosas.
+  return r.ok && Array.isArray(r.data) ? r.data.length : null;
+}
+
+// La unica decision nueva de esta entrega, y pura a proposito para que se pueda
+// ver fallar sin red (regla 54).
+//
+// UNA VEZ POR VENTANA, no una por mensaje: quien escribe diez veces molesto
+// recibiria diez veces la misma frase, y eso es peor que el silencio. Una sola
+// explica lo que pasa; las demas son un robot repitiendose.
+//
+// Y si no se pudo contar, SE HABLA. Misma direccion que `sigueCallado`: ante la
+// duda, el cliente recibe algo. El tope de mensajes ya se midio antes de llegar
+// aqui y falla cerrado, asi que esto no puede convertirse en un bucle.
+function tocaAcusar(calladoHasta, yaAcusados, ahora) {
+  if (!sigueCallado(calladoHasta, ahora)) return false;
+  const n = Number(yaAcusados);
+  if (!Number.isFinite(n)) return true;
+  return n < 1;
+}
+
+async function acusarSilencio(telefono, calladoHasta) {
+  const ya = await acusesDeEsteSilencio(telefono, calladoHasta);
+  if (!tocaAcusar(calladoHasta, ya)) return false;
+  const texto = AJ.mensaje_en_espera || POR_DEFECTO.mensaje_en_espera;
+  if (!(await enviarWA(telefono, texto))) return false;
+  // El sello `hasta` es lo que hace exacta la cuenta de arriba. Sin el, un
+  // cambio de `callar_horas` haria acusar de mas o de menos.
+  await registrarSaliente(telefono, texto, { tipo: 'acuse', hasta: calladoHasta }, 0);
+  return true;
+}
+
 async function pasarConUnaPersona(entrada, id) {
   const destinos = Array.isArray(AJ.avisar_a) ? AJ.avisar_a.filter(Boolean) : [];
   if (!destinos.length) {
@@ -965,7 +1031,16 @@ async function pasarConUnaPersona(entrada, id) {
     console.error('wa: aviso entregado pero NO se pudo callar la conversacion', rc.status);
   }
 
-  return 'Avisado. Dile que una persona del equipo le escribe en cuanto pueda, sin prometer hora.';
+  // Le dice DOS cosas, no una: que alguien le escribe, y que tu te callas. Lo
+  // segundo es nuevo (13 dic 2026) y es lo que faltaba: el cliente se quedaba
+  // esperando al agente sin saber que el agente ya no iba a hablar.
+  //
+  // Esto es una instruccion al modelo, y una instruccion al modelo NO es una
+  // garantia (regla 9). La garantia es `acusarSilencio`, que lo manda el
+  // servidor sin preguntarle a nadie. Esta frase solo hace que el primer aviso
+  // llegue en el mismo mensaje y no en el siguiente.
+  return 'Avisado. Dile que una persona del equipo le escribe en cuanto pueda, sin prometer hora, '
+    + 'y AVISALE de que tu ya no le vas a contestar por aqui hasta que esa persona le escriba.';
 }
 
 // ── La lista blanca, por identidad ──────────────────────────────────────────
@@ -1700,8 +1775,18 @@ module.exports = async (req, res) => {
   // agente calla queda en `wa_mensajes`, que es lo que Abraham necesita leer
   // antes de contestarle. Lo que NO entra es el hilo del modelo — cuando el
   // silencio caduque, el agente no sabra lo que se dijo en medio.
+  //
+  // 13 dic 2026: antes esto devolvia `callado: true` y no salia NADA. Ahora el
+  // cliente recibe una linea, UNA sola vez por ventana, para que sepa que su
+  // mensaje llego y que aqui no le van a contestar. No pasa por el modelo: es
+  // texto fijo, cuesta cero tokens y no puede fallar por redaccion.
+  //
+  // `bloqueado`, arriba, sigue sin mandar nada A PROPOSITO: es el mudo manual y
+  // permanente, y se usa justo con quien no se quiere ningun intercambio.
+  // Acusarle seria deshacer lo que ese interruptor existe para hacer (D2).
   if (sigueCallado(calladoHasta)) {
     console.warn('wa: conversacion callada hasta', calladoHasta);
+    await acusarSilencio(msg.telefono, calladoHasta);
     return res.status(200).json({ ok: true, callado: true });
   }
 
@@ -1837,6 +1922,7 @@ module.exports.usarAjustesDePrueba = (obj) => {
 module.exports.ajustes = () => AJ;
 module.exports.sigueCallado = sigueCallado;
 module.exports.hastaCuando = hastaCuando;
+module.exports.tocaAcusar = tocaAcusar;
 module.exports.normalizarDestino = normalizarDestino;
 module.exports.puedePedir = puedePedir;
 module.exports.herramientasPara = herramientasPara;
