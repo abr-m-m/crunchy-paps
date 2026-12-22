@@ -72,14 +72,18 @@ console.log('\nLa lista blanca esta cerrada, y depende de QUIEN escribe');
 // repetiria en vez de medir (regla 63) y una herramienta nueva entraria sola
 // sin que nadie decidiera a quien se le ofrece. Que esta prueba se ponga en
 // rojo al añadir una herramienta ES su trabajo.
-const LEEN  = 'catalogo,club,cotizar,fecha_entrega,mis_pedidos';
+// 22 dic 2026: el consumidor tambien levanta pedidos, asi que hoy su lista es
+// identica a la de una tienda. Se escribe APARTE y no se reusa PIDEN a
+// proposito: el dia que las dos dejen de coincidir, esto tiene que ponerse en
+// rojo, no adaptarse solo.
+const CONSUME = 'catalogo,club,cotizar,crear_pedido,fecha_entrega,mis_pedidos';
 const PIDEN = 'catalogo,club,cotizar,crear_pedido,fecha_entrega,mis_pedidos';
 const MAYOR = 'catalogo,cotizar,crear_pedido,fecha_entrega,mis_pedidos';
 for (const p of PERFILES) {
   const nombres = herramientasPara(p).map((h) => h.name).sort().join(',');
   const esperado = p.nivel === 'mayorista' ? MAYOR
     : ['tienda', 'restaurante'].includes(p.nivel) ? PIDEN
-    : LEEN;
+    : CONSUME;
   ok(nombres === esperado, `${p.nivel}${p.esCliente ? '' : ' (desconocido)'}: ${nombres}`);
 }
 
@@ -99,6 +103,9 @@ console.log('\nAl DUEÑO no se le ofrece ESCALAR: el ES el equipo');
   ok(!dueno.includes('pasar_con_una_persona'), 'al dueño NO se le ofrece');
   ok(dueno.includes('registrar_hueco'), 'y a cambio tiene registrar_hueco');
   ok(!tendero.includes('registrar_hueco'), 'que el tendero no tiene');
+  // Esta linea era GRATIS hasta el 22 dic -el dueño no es una tienda, asi que
+  // `puedePedir` ya lo dejaba fuera-. Al entrar `consumidor` en la lista pasa a
+  // depender de la guarda `!id.esDueno` de herramientasPara: ahora sostiene algo.
   ok(!dueno.includes('crear_pedido'), 'el dueño tampoco levanta pedidos a su nombre');
   usarAjustesDePrueba({});
 }
@@ -123,13 +130,18 @@ const TODAS_MAS_DUENO = (() => {
   usarAjustesDePrueba({});
   return [...u.values()];
 })();
-const SOLO_LEE = herramientasPara(PERFILES[0]);       // consumidor: las cuatro
+const DEL_CONSUMIDOR = herramientasPara(PERFILES[0]);  // consumidor: lee y, desde el 22 dic, pide
 
-console.log('\nLa UNICA que escribe es crear_pedido, y no esta en la lista del consumidor');
+console.log('\nLa UNICA que escribe es crear_pedido, y nadie tiene una segunda');
 const SOSPECHOSAS = /crear|guardar|borrar|eliminar|actualizar|editar|enviar|cancelar/i;
-for (const h of SOLO_LEE) {
-  ok(!SOSPECHOSAS.test(h.name), `consumidor: ${h.name} no tiene nombre de escritura`);
-}
+// Hasta el 22 dic esta lista estaba VACIA para un consumidor y lo que se
+// comprobaba era que no escribiera nada. Ya escribe, asi que lo que importa
+// ahora es que siga siendo UNA SOLA: `crear_pedido` es la unica cuyo permiso
+// esta cerrado TAMBIEN en el servidor, dentro de `wa_crear_pedido`. Una segunda
+// herramienta de escritura aqui seria una puerta sin esa segunda cerradura.
+const escribeCons = DEL_CONSUMIDOR.filter((h) => SOSPECHOSAS.test(h.name)).map((h) => h.name);
+ok(escribeCons.join(',') === 'crear_pedido',
+  `consumidor: la unica que escribe es ${escribeCons.join(',') || 'ninguna'}`);
 const escriben = SOLO_TIENDA.filter((h) => SOSPECHOSAS.test(h.name)).map((h) => h.name);
 ok(escriben.join(',') === 'crear_pedido', `tienda: la unica que escribe es ${escriben.join(',') || 'ninguna'}`);
 

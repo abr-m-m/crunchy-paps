@@ -352,9 +352,23 @@ async function registrarSaliente(telefono, texto, herramientas, tokens) {
 // tipo_id = 1 (Consumidor) y aprobado_b2b = true, y el agente le ofrecio
 // levantarle un pedido. wa_identidad ya hacia lo correcto -devolvia
 // nivel: 'consumidor'-; el error era mio, por mirar el flag en vez del nivel.
-const NIVELES_QUE_PIDEN = ['tienda', 'restaurante', 'mayorista'];
+// 22 dic 2026: entra `consumidor`. Tres personas reales -Diego el 10 dic, Javier
+// el 11 y Jocelyn el 14- llegaron queriendo comprar, el agente les cotizo, les
+// dio fecha y ahi se acabo. El 20 dic el propio Abraham le pregunto si podia
+// tomar pedidos y contesto que no tenia con que.
+const NIVELES_QUE_PIDEN = ['tienda', 'restaurante', 'mayorista', 'consumidor'];
 function puedePedir(id) {
   return NIVELES_QUE_PIDEN.includes(String(id && id.nivel || '').toLowerCase());
+}
+
+// Quien tiene que DICTAR su direccion. Una tienda ya esta en `clientes` con su
+// ruta; un consumidor que escribe por primera vez no existe ahi, asi que sin
+// estos datos el pedido nace sin saber a donde se lleva. Y se le piden SOLO a
+// el: mandar una direccion por una tienda le PISARIA la suya, porque
+// `registrar_o_actualizar_cliente` sobreescribe con lo que llegue.
+// Quien manda de verdad es `wa_crear_pedido`, que los exige en el servidor.
+function pideConDireccion(id) {
+  return String(id && id.nivel || '').toLowerCase() === 'consumidor';
 }
 
 // ── Los temas ───────────────────────────────────────────────────────────────
@@ -456,7 +470,15 @@ function sistema(id) {
     // «no le ofrezcas el catalogo» y tres lineas despues «para comprar, mandale
     // crunchypaps.mx».
     id.esDueno ? '' :
-    puedePedir(id)
+    pideConDireccion(id)
+      ? 'Puedes levantarle el pedido aqui mismo. Antes de crearlo necesitas CUATRO cosas: su '
+        + 'nombre, la calle y numero, la colonia y el codigo postal; y que CONFIRME el total con '
+        + 'sus palabras, que no es lo mismo que haberte dicho que sabores quiere. Pideselas de una '
+        + 'vez, no de una en una. Se entrega a DOMICILIO y se paga EN EFECTIVO al recibir. Solo '
+        + 'repartimos en la Ciudad de Mexico, codigos postales 01000 a 16999: si vive fuera, dilo '
+        + 'y mandale https://crunchypaps.mx, que ahi si hay paqueteria y pago con tarjeta. El '
+        + 'pedido queda PENDIENTE de que lo confirme el equipo, y eso se lo dices al cerrarlo.'
+      : puedePedir(id)
       ? 'Es una tienda aprobada: puedes cotizar y levantar su pedido. Antes de crearlo, el cliente '
         + 'tiene que CONFIRMAR el total con sus palabras; no lo des por confirmado porque te haya '
         + 'dicho que sabores quiere. El pedido queda PENDIENTE de que lo confirme el equipo, y eso se '
@@ -499,8 +521,11 @@ function sistema(id) {
     String(id && id.nivel || '').toLowerCase() !== 'mayorista'
       ? '- club: el Crunchy Club. Las reglas y, si ya es cliente, su saldo y cada movimiento con su motivo.'
       : '',
-    puedePedir(id)
+    (puedePedir(id) && !id.esDueno)
       ? '- crear_pedido: lo registra. Solo despues de cotizar Y de que el cliente confirme ese total.'
+        + (pideConDireccion(id)
+            ? ' Para esta persona necesitas ademas su nombre, calle y numero, colonia y CP.'
+            : '')
       : '',
     (!id.esDueno && Array.isArray(AJ.avisar_a) && AJ.avisar_a.filter(Boolean).length)
       ? '- pasar_con_una_persona: avisa al equipo. Si piden hablar con alguien, si no puedes hacer algo, o si hay un reclamo.'
@@ -823,11 +848,24 @@ async function crearPedidoConfirmado(entrada, id) {
   const c = await cotizarLineas((entrada && entrada.lineas) || [], id.nivel);
   if (!c.ok) return `NO crees el pedido ni digas que quedo hecho. No pude cotizar (${c.error}).`;
 
+  // Los datos de entrega SOLO del consumidor, y recortados aqui para que una
+  // direccion de dos mil caracteres no entre a la base. Vacios si no toca: el
+  // servidor los rechaza antes de crear nada.
+  const entrega = {};
+  if (pideConDireccion(id)) {
+    entrega.nombreCliente = String((entrada && entrada.nombre) || '').trim().slice(0, 120);
+    entrega.direccion = String((entrada && entrada.direccion) || '').trim().slice(0, 250);
+    entrega.colonia = String((entrada && entrada.colonia) || '').trim().slice(0, 120);
+    entrega.cp = String((entrada && entrada.cp) || '').replace(/[^0-9]/g, '').slice(0, 5);
+    entrega.estado = 'Ciudad de Mexico';
+  }
+
   const r = await transporte('rpc/wa_crear_pedido', 'POST', {
     // El telefono va APARTE del p_data, y es de donde el servidor saca la
     // identidad y el nivel. Lo verifico Meta al firmar el webhook.
     p_telefono: id.telefono,
     p_data: {
+      ...entrega,
       metodoEntrega: 'domicilio',
       fechaEntrega: fecha,
       tipoPagoId: 1,
@@ -859,6 +897,21 @@ async function crearPedidoConfirmado(entrada, id) {
       // vio. Se le dice y se le vuelve a preguntar. Regla 11.
       return `El precio cambio: ahora son $${j.totalCorrecto}, no $${c.total}. `
         + 'Diselo al cliente con los dos numeros y pregunta si lo confirma asi. NO lo des por hecho.';
+    }
+    if (j.error === 'faltan_datos_entrega') {
+      // El modelo llamo sin nombre o sin direccion completa. No es un fallo del
+      // sistema: le falta un dato y lo tiene que pedir.
+      return 'NO digas que quedo hecho. Faltan datos para entregarlo: pidele su nombre, '
+        + 'la calle y numero, la colonia y el codigo postal, y vuelve a crear el pedido.';
+    }
+    if (j.error === 'fuera_de_zona') {
+      return 'NO digas que quedo hecho. Ese codigo postal esta fuera de la Ciudad de Mexico y ahi '
+        + 'no repartimos a domicilio. Dile que por paqueteria si se puede, pero el pedido lo tiene '
+        + 'que hacer en https://crunchypaps.mx, que es donde se paga con tarjeta.';
+    }
+    if (j.error === 'alta_cliente_fallo') {
+      console.error('wa: no se pudo dar de alta al consumidor');
+      return 'NO le digas que quedo hecho. Dile que lo revisa el equipo y le confirman.';
     }
     if (j.error === 'sesion_requerida') {
       // El caso de los doce meses... o de las doce horas. Se registra para que en
@@ -1202,7 +1255,32 @@ function herramientasPara(id) {
     });
   }
 
-  if (puedePedir(id)) {
+  // EL DUEÑO NO COMPRA, y esto hay que escribirlo desde hoy. Hasta el 22 dic
+  // sobraba: Abraham no es una tienda, asi que `puedePedir` ya lo dejaba fuera.
+  // Al entrar `consumidor` en la lista, su numero -que wa_identidad resuelve
+  // como consumidor con esDueno- empezo a cumplirla, y el agente le habria
+  // ofrecido levantarle un pedido A EL. El prompt lleva diciendo desde el 14 nov
+  // que no le ofrezca comprar; esto es lo mismo, pero donde se decide.
+  //
+  // No va tambien en el servidor a proposito, y no es un olvido de la regla 41:
+  // no hay privilegio que escalar ni precio que filtrar. Lo peor que pasa si
+  // alguien se la salta es un pedido suyo a su nombre. Lo que cierran las dos
+  // cerraduras -quien compra a precio de mayoreo, quien escribe en la base- ya
+  // esta cerrado en `wa_crear_pedido`.
+  if (puedePedir(id) && !id.esDueno) {
+    // LA ENTREGA (22 dic 2026). Al consumidor se le piden cuatro campos mas. A
+    // una tienda NO: su direccion ya esta en `clientes`, y mandarla aqui se la
+    // sobreescribiria. El schema solo GUIA al modelo; quien los exige de verdad
+    // es `wa_crear_pedido`, en el servidor (regla 35).
+    const propsPedido = {};
+    const reqPedido = ['lineas', 'fechaEntrega', 'notas'];
+    if (pideConDireccion(id)) {
+      propsPedido.nombre = { type: 'string', description: 'Como se llama quien recibe. Preguntaselo si no lo sabes.' };
+      propsPedido.direccion = { type: 'string', description: 'Calle y numero, con interior o referencia si la hay.' };
+      propsPedido.colonia = { type: 'string', description: 'La colonia.' };
+      propsPedido.cp = { type: 'string', description: 'Codigo postal, 5 digitos. Solo repartimos en CDMX: de 01000 a 16999.' };
+      reqPedido.push('nombre', 'direccion', 'colonia', 'cp');
+    }
     lista.push({
       name: 'crear_pedido',
       description: 'Crea el pedido en el sistema. Usala SOLO cuando ya cotizaste y el cliente '
@@ -1231,8 +1309,9 @@ function herramientasPara(id) {
             description: 'AAAA-MM-DD. La que dio fecha_entrega, o una POSTERIOR que el cliente pidio.',
           },
           notas: { type: 'string', description: 'Lo que el cliente pidio aparte. Cadena vacia si no hay.' },
+          ...propsPedido,
         },
-        required: ['lineas', 'fechaEntrega', 'notas'],
+        required: reqPedido,
         additionalProperties: false,
       },
     });
@@ -1988,6 +2067,7 @@ module.exports.hastaCuando = hastaCuando;
 module.exports.tocaAcusar = tocaAcusar;
 module.exports.normalizarDestino = normalizarDestino;
 module.exports.puedePedir = puedePedir;
+module.exports.pideConDireccion = pideConDireccion;
 module.exports.herramientasPara = herramientasPara;
 module.exports.COLUMNA_PRECIO = COLUMNA_PRECIO;
 module.exports.NIVELES_CON_CAJA = NIVELES_CON_CAJA;
