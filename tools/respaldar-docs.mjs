@@ -146,7 +146,12 @@ const listarCarpeta = ({ ruta, ext }) => {
   // un `.pptx`: sin estas tres extensiones el deck y lo que lo regenera vivian SOLO en
   // este disco. El `.js` y el `.json` importan mas que el `.pptx`, igual que el `.py`
   // del 6 oct importaba mas que su `.xlsx`: lo rehacen entero.
-  const extSub = [...ext, '.mjs', '.sh', '.sql', '.txt', '.js', '.json', '.pptx'];
+  // 23 dic 2026, el mismo dia y la OCTAVA vez: `.pdf`. El respaldo subio los dos
+  // `.pptx` y dejo los PDF viejos, asi que el espejo ensenaba una version y el
+  // disco otra. Un PDF se rehace del `.pptx` -que si viaja-, pero solo con
+  // PowerPoint delante, y el LEEME de esa carpeta los nombra: es la copia para
+  // leer en el telefono, que es justo para lo que sirve el espejo.
+  const extSub = [...ext, '.mjs', '.sh', '.sql', '.txt', '.js', '.json', '.pptx', '.pdf'];
   // Recursivo desde el 15 sep 2026: cambios/<cambio>/<subcarpeta>/ existía
   // (la copia de la sesión alterna) y el respaldo la saltaba en silencio.
   const recorrer = (rel) => readdirSync(join(ORIGEN, rel), { withFileTypes: true })
