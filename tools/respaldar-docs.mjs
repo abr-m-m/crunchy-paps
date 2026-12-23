@@ -125,16 +125,33 @@ const esBinario = (ruta) => BINARIOS.some((e) => ruta.endsWith(e));
 // quitar a mano de vez en cuando, y es el barato de los dos.
 // Los tres se quitaron a mano el 28 nov 2026 (`47e10b5` en crunchy-paps-docs).
 const esTemporalDeOffice = (nombre) => nombre.startsWith('~$');
+// 23 dic 2026: el recorrido es RECURSIVO y sin tope, asi que una subcarpeta de
+// `cambios/` con su propio `node_modules` -el generador de la presentacion para las
+// socias trae pptxgenjs, 7.2 MB y miles de .js y .json- se subiria entera al espejo.
+// No es un respaldo: es ruido que se puede reinstalar con `npm install`. Se salta por
+// NOMBRE DE CARPETA, no por extension, porque las extensiones son las mismas que las
+// del codigo que si hay que respaldar.
+// Y con ellas las carpetas de trabajo de otras herramientas:  guarda
+// capturas y comprobaciones de cada render -miles de lineas de JSON que se rehacen
+// solas- y  es el enlace temporal de la CLI de Supabase.
+const CARPETAS_FUERA = ['node_modules', '.git', 'dist', '.hyperframes', '.temp', '.vercel'];
 
 const listarCarpeta = ({ ruta, ext }) => {
   const dir = join(ORIGEN, ruta);
   if (!existsSync(dir)) return [];
-  const extSub = [...ext, '.mjs', '.sh', '.sql', '.txt'];
+  // 23 dic 2026: `.js`, `.json` y `.pptx`. SEPTIMA vez el mismo fallo de lista blanca
+  // (auditorias 6 sep, subagentes 26 sep, .xlsx de rutas 6 oct, historico/ y
+  // Design_reference/ 25 oct, Instagram/ 26 oct). La presentacion para las socias se
+  // GENERA con `_generador/generar_deck.js` desde `datos-2026.json`, y el entregable es
+  // un `.pptx`: sin estas tres extensiones el deck y lo que lo regenera vivian SOLO en
+  // este disco. El `.js` y el `.json` importan mas que el `.pptx`, igual que el `.py`
+  // del 6 oct importaba mas que su `.xlsx`: lo rehacen entero.
+  const extSub = [...ext, '.mjs', '.sh', '.sql', '.txt', '.js', '.json', '.pptx'];
   // Recursivo desde el 15 sep 2026: cambios/<cambio>/<subcarpeta>/ existía
   // (la copia de la sesión alterna) y el respaldo la saltaba en silencio.
   const recorrer = (rel) => readdirSync(join(ORIGEN, rel), { withFileTypes: true })
     .flatMap((d) => d.isDirectory()
-      ? recorrer(`${rel}/${d.name}`)
+      ? (CARPETAS_FUERA.includes(d.name) ? [] : recorrer(`${rel}/${d.name}`))
       : (!esTemporalDeOffice(d.name) && extSub.some((e) => d.name.endsWith(e))
           ? [`${rel}/${d.name}`] : []));
   return readdirSync(dir, { withFileTypes: true })
