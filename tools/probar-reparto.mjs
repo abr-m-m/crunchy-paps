@@ -52,21 +52,23 @@ for (const id of [pT, c1, c2].map(p => p?.idOrden)) if (id) await confirmar(id);
 const sinSec = (await rpc('reparto_del_dia', { p_data: { token: beto?.token } })).json;
 ok(sinSec?.ok === false && /autorizado/i.test(sinSec?.error || ''), `Beto sin sección → ${sinSec?.error}`);
 
-// 2. Ana ve todo: la ruta con la tienda, Carla en consumidores, porConfirmar ≥ 1.
+// 2. Ana ve todo. Desde el 23 dic 2026 la ruta es TAMBIEN del consumidor: A y B
+//    (CP 03400, colonia Alamos) viajan en el bloque de la ruta con la tienda, no en
+//    un bloque de consumidores aparte. Un viaje, una lista.
 const t0 = Date.now();
 const A = (await rpc('reparto_del_dia', { p_data: { token: ana?.token, fecha: hoy } })).json;
 console.log(`        (reparto_del_dia respondió en ${Date.now() - t0} ms)`);
 const rutaA = (A?.rutas || []).find(r => r.id === R?.id);
 const consCarla = (A?.consumidores || []).find(g => Number(g.idRepartidor) === Number(idCarla));
 ok(A?.ok === true && A.todas === true && !!rutaA && rutaA.pedidos.some(p => p.id === pT?.idOrden), `Ana: ${R?.nombre} trae ${pT?.consecutivo}`);
-ok(!!consCarla && [c1, c2].every(c => consCarla.pedidos.some(p => p.id === c?.idOrden)) && !consCarla.pedidos.some(p => p.id === c3?.idOrden), 'Ana: bloque de Carla con A y B, sin la paquetería');
+ok(!!rutaA && [c1, c2].every(c => rutaA.pedidos.some(p => p.id === c?.idOrden)) && !rutaA.pedidos.some(p => p.id === c3?.idOrden) && !consCarla, 'Ana: A y B viajan en el bloque de ' + R?.nombre + ' con la tienda, sin la paquetería ni bloque suelto');
 ok(A?.porConfirmar >= 1, `porConfirmar = ${A?.porConfirmar}`);
 ok(!!rutaA && rutaA.pedidos.every(p => p.metodoEntrega === 'domicilio'), 'los pedidos traen metodoEntrega');
 
-// 3. Carla ve solo su ruta y sus consumidores; nada de paquetería ni sin ruta.
+// 3. Carla ve solo su ruta, con sus tres dentro; nada de paquetería ni sin ruta.
 const C = (await rpc('reparto_del_dia', { p_data: { token: carla?.token, fecha: hoy } })).json;
 ok(C?.ok === true && C.todas === false && (C.rutas || []).length === 1 && C.rutas[0].id === R?.id, `Carla: una ruta (${C?.rutas?.[0]?.nombre})`);
-ok((C?.consumidores || []).length === 1 && C.consumidores[0].pedidos.length >= 2 && C.paqueteria.length === 0 && C.sinRuta.length === 0, 'Carla: solo su bloque de consumidores; paquetería y sin ruta vacíos');
+ok((C?.rutas?.[0]?.pedidos || []).length >= 3 && (C?.consumidores || []).length === 0 && C.paqueteria.length === 0 && C.sinRuta.length === 0, `Carla: sus ${(C?.rutas?.[0]?.pedidos || []).length} en el bloque de ruta; sin consumidores sueltos, paquetería ni sin ruta`);
 const E = (await rpc('reparto_del_dia', { p_data: { token: elsa?.token, fecha: hoy } })).json;
 ok(E?.ok === true && (E.rutas || []).length === 0 && !(E.consumidores || []).some(g => Number(g.idRepartidor) === Number(idCarla)), 'Elsa no ve lo de Carla');
 

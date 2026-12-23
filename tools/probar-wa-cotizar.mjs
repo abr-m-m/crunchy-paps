@@ -54,6 +54,10 @@ const P = sql(`
      and coalesce(precio_caja_12, 0) > 0
      and coalesce(precio_consumidor, 0) > 0 and coalesce(precio_tienda, 0) > 0
      and precio_consumidor <> precio_tienda
+     -- Una promocion viva GANA al precio de caja (es mas barata), asi que un
+     -- SKU en promocion no sirve para comprobar la caja: se mediria la promo.
+     -- Se lo preguntamos al servidor, no lo deducimos de la tabla.
+     and (cotizar_linea(id, 'tienda', 12, 12)->>'idPromocion') is null
    order by id limit 1`)[0];
 const GRANEL = sql(`
   select id, sabor from productos

@@ -66,7 +66,15 @@ const sCons = sistema({
   aprobadoB2B: false, telefono: '5215599999999',
 });
 ok(sCons.includes('crunchypaps.mx'), 'lo manda al catalogo web');
-ok(/no puedes crear pedidos/i.test(sCons), 'le dice al modelo que NO cree pedidos');
+// 22 dic 2026: al consumidor SI se le levanta el pedido aqui, y para eso hay que
+// pedirle los cuatro campos del formulario. Antes de ese dia esta linea
+// comprobaba lo contrario, y se quedo nueve dias afirmandolo.
+ok(/puedes levantarle el pedido aqui mismo/i.test(sCons), 'le dice que SI puede levantarle el pedido');
+ok(/CUATRO cosas/.test(sCons) && /codigo postal/i.test(sCons), 'y que necesita los cuatro campos, el C.P. incluido');
+ok(/01000 a 16999/.test(sCons), 'con el limite de zona escrito, no insinuado');
+// 23 dic 2026: y que el C.P. decide COMO llega el pedido.
+ok(/pideselo ANTES de cotizar/i.test(sCons) && /fecha_entrega/.test(sCons), 'y que el C.P. se pide antes de cotizar y se le pasa a fecha_entrega');
+ok(/se COORDINA/.test(sCons), 'y que si no hay ruta la entrega se coordina, sin prometer dia');
 
 console.log('\nsistema() no filtra el nivel al reves');
 // Una tienda aprobada que figura como mayorista debe decir mayorista, no "tienda"
@@ -111,8 +119,13 @@ const sContradictorio = sistema({
   esCliente: true, nombre: 'Ana Maria Mora', nivel: 'consumidor',
   aprobadoB2B: true, telefono: '5215540801794',
 });
-ok(/no puedes crear pedidos/i.test(sContradictorio),
-  'con nivel consumidor y aprobadoB2B true, NO puede crear pedidos');
+// La bandera no lo asciende: `aprobado_b2b` viene en TRUE por omision en todo
+// cliente nuevo (convencion de CLAUDE.md), asi que si decidiera algo, cualquier
+// consumidor compraria a precio de tienda. Ese fue el bug del 14 nov.
+ok(!/tienda aprobada/i.test(sContradictorio),
+  'con nivel consumidor y aprobadoB2B true, NO se le trata como tienda aprobada');
+ok(/CUATRO cosas/.test(sContradictorio),
+  'y se le piden los cuatro campos, que es lo que se le pide a un consumidor');
 ok(sContradictorio.includes('crunchypaps.mx'),
   'y se le manda al catalogo web, como a cualquier consumidor');
 

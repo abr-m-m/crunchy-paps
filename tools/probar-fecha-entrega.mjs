@@ -48,5 +48,34 @@ ok(fe.json?.fecha === iso(esperada), `fecha ${fe.json?.fecha} = esperada ${iso(e
 ok(typeof fe.json?.msg === 'string' && fe.json.msg.includes(hora || '18:00'), `msg menciona la hora límite: «${fe.json?.msg}»`);
 ok(typeof fe.json?.fechaDisplay === 'string' && fe.json.fechaDisplay.length > 0, 'fechaDisplay sigue viniendo (el checkout lo usa de respaldo)');
 
+// 4. La ruta tambien es del consumidor (23 dic 2026). Antes, la ruta solo decidia
+//    la fecha de una TIENDA (`tipo_id in (2,3,4)`): un consumidor de una colonia
+//    que se reparte martes y viernes recibia «en 2 dias», que podia caer en
+//    jueves, un dia en el que no pasa nadie. Ahora la direccion manda, y se
+//    puede preguntar por C.P. antes de que el cliente exista: eso es lo que deja
+//    al agente de WhatsApp decirle el dia al cerrar el pedido.
+const rutas = (await rpc('get_rutas', {})).json?.rutas || [];
+const conDias = rutas.filter(r => r.activa !== false && Array.isArray(r.dias) && r.dias.length > 0);
+const esCP = c => c.tipo === 'cp' && /^\d{5}$/.test(String(c.valor || ''));
+const conCP = conDias.find(r => (r.cobertura || []).some(esCP));
+const cpRuta = conCP && (conCP.cobertura || []).find(esCP)?.valor;
+ok(!!cpRuta, `hay una ruta activa con dias y un C.P. para probar: ${conCP?.nombre} / ${cpRuta}`);
+if (cpRuta) {
+  const enRuta = (await rpc('obtener_fecha_entrega', { p_data: { cp: cpRuta } })).json;
+  ok(enRuta?.ruta === conCP.nombre, `el C.P. ${cpRuta} devuelve la ruta: ${enRuta?.ruta}`);
+  // El dia de la fecha tiene que ser uno de los dias de esa ruta, no «hoy + N».
+  const dow = new Date(enRuta?.fecha + 'T12:00:00').getDay();
+  ok(conCP.dias.map(Number).includes(dow), `la fecha ${enRuta?.fecha} cae en un dia de ${conCP.nombre} (dow ${dow} de [${conCP.dias}])`);
+  ok(typeof enRuta?.msg === 'string' && enRuta.msg.includes(conCP.nombre), `el msg nombra la ruta: «${enRuta?.msg}»`);
+}
+// Y un C.P. que no cubre nadie NO inventa ruta: eso es lo que le dice al agente
+// que la entrega hay que coordinarla aparte.
+const sinRuta = (await rpc('obtener_fecha_entrega', { p_data: { cp: '99999' } })).json;
+ok(sinRuta?.ok === true && sinRuta?.ruta === null, `un C.P. sin ruta devuelve ruta null, no una cualquiera (${JSON.stringify(sinRuta?.ruta)})`);
+ok(sinRuta?.fecha === fe.json?.fecha, `y la fecha es la misma que sin datos (${sinRuta?.fecha}): sigue mandando la hora limite`);
+// Un C.P. mal escrito tampoco rompe nada: cae a la regla de la hora limite.
+const cpMalo = (await rpc('obtener_fecha_entrega', { p_data: { cp: 'abc' } })).json;
+ok(cpMalo?.ok === true && cpMalo?.ruta === null && cpMalo?.fecha === fe.json?.fecha, 'un C.P. con letras no rompe: ruta null y la fecha de siempre');
+
 console.log(fallos ? `\n${fallos} fallo(s).` : '\nTodo en orden.');
 process.exit(fallos ? 1 : 0);

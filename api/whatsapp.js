@@ -367,6 +367,15 @@ function puedePedir(id) {
 // el: mandar una direccion por una tienda le PISARIA la suya, porque
 // `registrar_o_actualizar_cliente` sobreescribe con lo que llegue.
 // Quien manda de verdad es `wa_crear_pedido`, que los exige en el servidor.
+// Quien puede LEVANTAR un pedido aqui dentro. Es `puedePedir` menos el dueño:
+// el no compra sus propias papas, y desde el 22 dic `wa_identidad` lo resuelve
+// como consumidor, asi que sin este `!esDueno` cumpliria la puerta. Vive en una
+// sola funcion a proposito: la lista de herramientas y el codigo que crea el
+// pedido tienen que decir lo MISMO, o se esconde un boton que sigue funcionando
+// (regla 35 al reves).
+function puedeLevantarPedido(id) {
+  return puedePedir(id) && !(id && id.esDueno);
+}
 function pideConDireccion(id) {
   return String(id && id.nivel || '').toLowerCase() === 'consumidor';
 }
@@ -478,6 +487,16 @@ function sistema(id) {
         + 'repartimos en la Ciudad de Mexico, codigos postales 01000 a 16999: si vive fuera, dilo '
         + 'y mandale https://crunchypaps.mx, que ahi si hay paqueteria y pago con tarjeta. El '
         + 'pedido queda PENDIENTE de que lo confirme el equipo, y eso se lo dices al cerrarlo.'
+        // COMO SE ENTREGA (23 dic 2026). El C.P. no es solo un dato de la
+        // direccion: decide COMO llega el pedido. Por eso se pide primero y se
+        // le pasa a `fecha_entrega`, que responde con la ruta o sin ella.
+        + ' COMO LLEGA EL PEDIDO lo decide el codigo postal, asi que pideselo ANTES de cotizar '
+        + 'y pasaselo a fecha_entrega. Si te contesta con una ruta, esa zona la cubre el reparto: '
+        + 'dile como se llama la ruta, que dias pasa y la fecha que te dio. Si te contesta sin '
+        + 'ruta, la direccion si esta en zona pero no la cubre ninguna ruta: entonces la entrega '
+        + 'se COORDINA, alguien del equipo se pone de acuerdo con el para llevarsela, y tu NO le '
+        + 'prometes dia ni hora. Y si lo que quiere es envio con guia y pago con tarjeta, eso es '
+        + 'en https://crunchypaps.mx: aqui se paga en efectivo al recibir.'
       : puedePedir(id)
       ? 'Es una tienda aprobada: puedes cotizar y levantar su pedido. Antes de crearlo, el cliente '
         + 'tiene que CONFIRMAR el total con sus palabras; no lo des por confirmado porque te haya '
@@ -515,13 +534,15 @@ function sistema(id) {
     '',
     'Tus herramientas son tu unica fuente de datos:',
     '- catalogo: productos y precios. Usala ANTES de decir cualquier precio o de afirmar que un sabor existe.',
-    '- fecha_entrega: cuando le toca la entrega a quien escribe.',
+    pideConDireccion(id)
+      ? '- fecha_entrega: cuando le toca la entrega. MANDALE EL C.P.: con el te dice si esa zona la cubre una ruta de reparto, y que dias pasa.'
+      : '- fecha_entrega: cuando le toca la entrega a quien escribe.',
     '- mis_pedidos: sus ultimos pedidos, con folio y estatus.',
     '- cotizar: el total de una lista de lineas.',
     String(id && id.nivel || '').toLowerCase() !== 'mayorista'
       ? '- club: el Crunchy Club. Las reglas y, si ya es cliente, su saldo y cada movimiento con su motivo.'
       : '',
-    (puedePedir(id) && !id.esDueno)
+    puedeLevantarPedido(id)
       ? '- crear_pedido: lo registra. Solo despues de cotizar Y de que el cliente confirme ese total.'
         + (pideConDireccion(id)
             ? ' Para esta persona necesitas ademas su nombre, calle y numero, colonia y CP.'
@@ -832,7 +853,11 @@ async function crearPedidoConfirmado(entrada, id) {
   // `if (!id.aprobadoB2B)`, que es exactamente el bug del 14 nov: hay clientes
   // con tipo_id = 1 y aprobado_b2b = true, y a esos el agente les habria
   // levantado un pedido a precio de consumidor.
-  if (!puedePedir(id)) {
+  if (!puedeLevantarPedido(id)) {
+    if (id && id.esDueno) {
+      return 'A Abraham no le levantes pedidos: el es el dueño, no un cliente. '
+        + 'Si quiere registrar una venta, la pantalla de pedidos es la suya.';
+    }
     return 'Esta persona no es una tienda aprobada: NO puedes crear pedidos. '
       + 'Mandale https://crunchypaps.mx para que compre ahi.';
   }
@@ -1144,9 +1169,19 @@ function herramientasPara(id) {
   },
   {
     name: 'fecha_entrega',
-    description: 'La fecha de entrega que le corresponde a quien escribe, segun su ruta y la hora limite.',
+    // El C.P. solo se le pide a quien no lo tiene guardado: una tienda ya tiene
+    // su ruta escrita en `clientes` y preguntarselo seria preguntar dos veces.
+    description: 'La fecha de entrega que le corresponde a quien escribe, segun su ruta y la hora limite.'
+      + (pideConDireccion(id)
+          ? ' Devuelve tambien `ruta`: el nombre de la ruta de reparto que cubre ese C.P., o null si '
+            + 'ninguna lo cubre y la entrega hay que coordinarla aparte.'
+          : ''),
     strict: true,
-    input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+    input_schema: pideConDireccion(id)
+      ? { type: 'object',
+          properties: { cp: { type: 'string', description: 'C.P. de la entrega, 5 digitos. Cadena vacia si todavia no lo sabes.' } },
+          required: ['cp'], additionalProperties: false }
+      : { type: 'object', properties: {}, required: [], additionalProperties: false },
   },
   {
     name: 'mis_pedidos',
@@ -1267,7 +1302,7 @@ function herramientasPara(id) {
   // alguien se la salta es un pedido suyo a su nombre. Lo que cierran las dos
   // cerraduras -quien compra a precio de mayoreo, quien escribe en la base- ya
   // esta cerrado en `wa_crear_pedido`.
-  if (puedePedir(id) && !id.esDueno) {
+  if (puedeLevantarPedido(id)) {
     // LA ENTREGA (22 dic 2026). Al consumidor se le piden cuatro campos mas. A
     // una tienda NO: su direccion ya esta en `clientes`, y mandarla aqui se la
     // sobreescribiria. El schema solo GUIA al modelo; quien los exige de verdad
@@ -1497,12 +1532,18 @@ async function correrHerramienta(nombre, entrada, id) {
   }
 
   if (nombre === 'fecha_entrega') {
-    const r = await transporte('rpc/obtener_fecha_entrega', 'POST', { p_data: { telefono: id.telefono } });
+    // El C.P. que manda el modelo se valida AQUI, no en el prompt: uno con
+    // letras o de cuatro digitos se ignora y la funcion cae a la regla de la
+    // hora limite, que es lo que hacia antes de hoy.
+    const cpPedido = String((entrada && entrada.cp) || '').trim();
+    const datos = { telefono: id.telefono };
+    if (/^[0-9]{5}$/.test(cpPedido)) datos.cp = cpPedido;
+    const r = await transporte('rpc/obtener_fecha_entrega', 'POST', { p_data: datos });
     if (!r.ok || !r.data) return 'No pude calcular la fecha de entrega.';
     // OJO: `fechaDisplay` viene en espanglish ("Tuesday 17 de November"), asi que
     // NO se le pasa al modelo: diria eso tal cual a un cliente. Se manda la fecha
     // en ISO y el `msg`, que si esta bien escrito en espanol.
-    return JSON.stringify({ fecha: r.data.fecha, explicacion: r.data.msg });
+    return JSON.stringify({ fecha: r.data.fecha, ruta: r.data.ruta || null, explicacion: r.data.msg });
   }
 
   if (nombre === 'cotizar') {

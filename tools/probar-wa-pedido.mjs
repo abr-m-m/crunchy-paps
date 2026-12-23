@@ -52,6 +52,10 @@ const P = sql(`
      and coalesce(precio_caja_12, 0) > 0
      and coalesce(precio_consumidor, 0) > 0 and coalesce(precio_tienda, 0) > 0
      and precio_consumidor <> precio_tienda
+     -- Una promocion viva GANA al precio de caja (es mas barata), asi que un
+     -- SKU en promocion no sirve para comprobar la caja: se mediria la promo.
+     -- Se lo preguntamos al servidor, no lo deducimos de la tabla.
+     and (cotizar_linea(id, 'tienda', 12, 12)->>'idPromocion') is null
    order by id limit 1`)[0];
 if (!P) {
   console.error('Staging no tiene un producto con caja de 12 y precios de consumidor y tienda\n'
@@ -87,6 +91,13 @@ const CONSUMIDOR = {
   nivel: 'consumidor', esCliente: true, aprobadoB2B: true, nombre: 'Ana',
   idCliente: 28, telefono: '5215500000001', idMensaje: 'wamid.XYZ789',
 };
+// Abraham. `wa_identidad` lo resuelve como consumidor -no esta en `clientes`
+// como tienda-, asi que desde el 22 dic cumple la puerta de `puedePedir`: lo
+// unico que lo deja fuera es `esDueno`.
+const DUENO = {
+  nivel: 'consumidor', esCliente: false, aprobadoB2B: false, nombre: 'Abraham',
+  esDueno: true, esVendedor: true, rol: 'Administrador', telefono: '5215512345678', idMensaje: 'wamid.DUE1',
+};
 const PEDIDO = { lineas: [{ idProducto: P.id, cantidad: 72, caja: 12 }], fechaEntrega: '2026-11-20', notas: '' };
 const pedir = async (id, entrada) => {
   visto = [];
@@ -96,17 +107,25 @@ const pedir = async (id, entrada) => {
 
 // ── 1. La herramienta solo existe para quien puede pedir ────────────────────
 console.log('\n1. crear_pedido no le llega al modelo si quien escribe no puede pedir');
-for (const [id, debe] of [[TIENDA, true], [CONSUMIDOR, false]]) {
+// 22 dic 2026: el consumidor PASO a poder pedir. Quien no puede es el dueño.
+for (const [id, debe] of [[TIENDA, true], [CONSUMIDOR, true], [DUENO, false]]) {
   const tiene = herramientasPara(id).some((h) => h.name === 'crear_pedido');
-  ok(tiene === debe, `${id.nivel}: ${tiene ? 'la tiene' : 'no la tiene'} (esperado ${debe ? 'si' : 'no'})`);
+  // El dueño tambien es `nivel: consumidor`, asi que la etiqueta lleva el nombre:
+  // «consumidor: no la tiene» al lado de «consumidor: la tiene» no se entiende.
+  ok(tiene === debe, `${id.nombre} (${id.nivel}${id.esDueno ? ', dueño' : ''}): ${tiene ? 'la tiene' : 'no la tiene'} (esperado ${debe ? 'si' : 'no'})`);
 }
-// Ana tiene aprobado_b2b = true y NO es tienda. Ese es el caso real del 14 nov.
+// Ana tiene aprobado_b2b = true y NO es tienda. Ese es el caso real del 14 nov:
+// el nivel decide el precio, el flag no decide nada.
 ok(CONSUMIDOR.aprobadoB2B === true, 'y el consumidor de la prueba trae aprobado_b2b = true, como el real');
 
 console.log('\n   Y aunque se llame a mano, el codigo la rechaza');
-const colada = await pedir(CONSUMIDOR, PEDIDO);
-ok(/NO puedes crear pedidos/.test(colada.txt), `dijo: "${colada.txt.slice(0, 60)}..."`);
+const colada = await pedir(DUENO, PEDIDO);
+ok(/no le levantes pedidos/i.test(colada.txt), `al dueño le dijo: "${colada.txt.slice(0, 60)}..."`);
 ok(colada.enviado === undefined, 'y no mando NADA al servidor');
+// Esconder la herramienta no basta: el codigo que CORRE tiene que decir lo
+// mismo que la lista, o queda un boton invisible que sigue funcionando.
+const coladaC = await pedir(CONSUMIDOR, PEDIDO);
+ok(coladaC.enviado !== undefined, 'y al consumidor SI se lo deja: la puerta se abrio el 22 dic');
 
 // ── 2. El payload: caja ─────────────────────────────────────────────────────
 console.log('\n2. Cada producto viaja con `caja`, que es la clave que crear_pedido lee');
@@ -171,7 +190,12 @@ for (const [resp, espera, etq] of casos) {
   const { txt } = await pedir(TIENDA, PEDIDO);
   ok(espera.test(txt), `${etq} -> "${txt.slice(0, 72)}..."`);
   if (etq === 'precio_cambiado') {
-    ok(/1950/.test(txt) && /1800/.test(txt), '  y le da los DOS numeros, para que el cliente decida');
+    // El total cotizado sale del precio de caja del producto que eligio la
+    // prueba, no de un 1800 escrito a mano: con precios de caja cargados
+    // (23 dic 2026) ese numero cambia con el catalogo.
+    const cotizado = Number(guion.get('tienda|72|12').subtotal);
+    ok(/1950/.test(txt) && txt.includes(String(cotizado)),
+      `  y le da los DOS numeros (1950 y ${cotizado}), para que el cliente decida`);
   }
 }
 respuesta = { ok: true, consecutivo: 'PED-09999' };

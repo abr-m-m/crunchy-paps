@@ -1849,7 +1849,12 @@ const CAJAS_PIEZAS = [3, 6, 12];
 // frente al precio de la caja, y el ahorro. ahorro = 0 cuando no hay precio
 // propio o no es menor: entonces no se enseña nada.
 function ahorroCaja(prod, n) {
-  const sueltas = getPrecioConDescuento(prod).precio * n;
+  // Se REDONDEA aqui, no solo el ahorro. Con un precio de pieza decimal
+  // -30.40 x 12- el producto en coma flotante sale 364.79999999999995 y eso es
+  // lo que leia el cliente, tachado, al lado del precio de caja. No se veia
+  // porque sin precios de caja el ahorro era 0 y la linea entera no se pintaba:
+  // lo saco a la luz cargar los precios de caja el 23 dic 2026, mirandolo.
+  const sueltas = Math.round(getPrecioConDescuento(prod).precio * n * 100) / 100;
   const caja = precioCaja(prod, n);
   const ahorro = Math.max(0, Math.round((sueltas - caja) * 100) / 100);
   return { sueltas, caja, ahorro, pct: sueltas > 0 ? Math.round(ahorro / sueltas * 100) : 0 };
