@@ -1552,6 +1552,7 @@ function fechaDeValorCDMX(v) { return (typeof v === 'string' && /^\d{4}-\d{2}-\d
     <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;">
       <input id="reparto-fecha" type="date" aria-label="Día" onchange="repartoCambiar()" style="flex:1 1 140px;min-width:0;min-height:44px;background:var(--gris2);border:1px solid var(--gris3);border-radius:10px;padding:0 10px;color:var(--blanco);font-family:'Inter',sans-serif;">
     </div>
+    <div id="reparto-salidas"></div>
     <div id="reparto-cuerpo"></div>
   </div>
 </div>
@@ -1563,6 +1564,7 @@ function fechaDeValorCDMX(v) { return (typeof v === 'string' && /^\d{4}-\d{2}-\d
   </div>
   <div style="padding:14px 16px 90px;">
     <div id="entregas-cabecera"></div>
+    <div id="entregas-salidas"></div>
     <div id="entregas-lista"></div>
   </div>
 </div>

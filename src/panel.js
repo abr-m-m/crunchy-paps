@@ -5953,10 +5953,12 @@ function repartoFila(p, acciones) {
   const armado = p.estatusPedido !== 'En proceso' ? '' : (p.armadoEn ? 'armado' : '<span style="color:var(--rojo);">sin armar</span>');
   const dist = p.entregaDistanciaM != null ? (p.entregaFueraDelPunto
     ? `<span style="color:var(--rojo);">fuera del punto, a ${p.entregaDistanciaM} m</span>` : `a ${p.entregaDistanciaM} m`) : '';
+  // `cargadoEn` lo devolvia el servidor desde septiembre y no lo pintaba nadie.
+  const cargado = (p.cargadoEn && p.estatusPedido !== 'Entregado') ? 'en el vehículo' : '';
   return `<div style="display:flex;gap:10px;align-items:center;min-height:56px;padding:8px 0;border-bottom:1px solid var(--gris3);">
     <div style="flex:1;min-width:0;cursor:pointer;" onclick="verDetallePedido(${p.id})">
       <div style="font-weight:700;color:var(--blanco);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${rutaEsc(p.consecutivo || '')} · ${rutaEsc(p.cliente || '')}</div>
-      <div style="font-size:0.76rem;color:var(--suave);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${rutaEsc(p.colonia || p.direccion || '')} · $${Number(p.total || 0).toLocaleString('es-MX')}${pagado ? '' : ' · <b style="color:var(--acento-txt);">cobrar</b>'}${armado ? ' · ' + armado : ''}${est ? ' · ' + est : ''}${dist ? ' · ' + dist : ''}</div>
+      <div style="font-size:0.76rem;color:var(--suave);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${rutaEsc(p.colonia || p.direccion || '')} · $${Number(p.total || 0).toLocaleString('es-MX')}${pagado ? '' : ' · <b style="color:var(--acento-txt);">cobrar</b>'}${armado ? ' · ' + armado : ''}${cargado ? ' · ' + cargado : ''}${est ? ' · ' + est : ''}${dist ? ' · ' + dist : ''}</div>
     </div>
     ${acciones || ''}
   </div>`;
@@ -5993,6 +5995,114 @@ function repartoBloque(titulo, pedidos, clave, conSalir) {
   </div>`;
 }
 
+// ── La salida del día: abrir, cargar y liquidar ──────────────────────────
+// Entrega 1 de cambios/2026-12-23-el-que-entrega.md. La unidad de trabajo del
+// que entrega NO es el pedido, es EL REPARTO: una salida, de una persona, en un
+// día. Por eso esto es una tarjeta por persona y no un botón por fila.
+//
+// ENTREGADO y LIQUIDADO son dos hechos: el primero lo marca quien entrega, en la
+// calle y con GPS («Entregado»); el segundo lo marca quien RECIBE el dinero, aquí.
+// El servidor no deja que sean la misma persona salvo que sea el dueño.
+window._repartos = null;
+
+function repartoPedidosDePersona(idVend) {
+  const r = window._reparto; if (!r || idVend == null) return [];
+  const de = [];
+  for (const ru of (r.rutas || [])) if (Number(ru.idVendedor) === Number(idVend)) de.push(...(ru.pedidos || []));
+  for (const g of (r.consumidores || [])) if (Number(g.idRepartidor) === Number(idVend)) de.push(...(g.pedidos || []));
+  return de;
+}
+
+function repartoTarjeta(rep) {
+  const c = rep.cifras || {};
+  const abierto = rep.estatus === 'abierto';
+  const sinCargar = repartoPedidosDePersona(rep.idVendedor)
+    .filter(p => !p.cargadoEn && p.estatusPedido !== 'Entregado' && p.estatusPedido !== 'Cancelado');
+  const pesos = (n) => '$' + Number(n || 0).toLocaleString('es-MX');
+  const dif = Number(rep.diferencia || 0);
+  const nEnt = Number(c.pedidosEntregados || 0), nCar = Number(c.pedidosCargados || 0);
+  const cifras = `${nCar} cargado${nCar === 1 ? '' : 's'} · ${nEnt} entregado${nEnt === 1 ? '' : 's'}`
+    + (Number(c.pedidosDevueltos) ? ` · <span style="color:var(--acento-txt);">${c.pedidosDevueltos} volvió</span>` : '')
+    + (Number(c.kgCargados) ? ` · ${Number(c.kgCargados).toLocaleString('es-MX')} kg` : '');
+  // Dos números de dinero, no uno: lo que DEBE traer (lo entregado en efectivo) y
+  // lo que la caja registró. Si no coinciden, falta registrar el cobro.
+  const falta = Number(c.efectivoEsperado || 0) - Number(c.efectivoEnCaja || 0);
+  const dinero = Number(c.efectivoEsperado) ? `<div style="font-size:0.8rem;color:var(--blanco);margin-top:4px;">Debe traer <b>${pesos(c.efectivoEsperado)}</b> en efectivo`
+    + (falta > 0 ? ` · <span style="color:var(--suave);">la caja registró ${pesos(c.efectivoEnCaja)}</span>` : '') + '</div>' : '';
+  const liquidar = abierto ? `<div style="display:flex;gap:8px;align-items:center;margin-top:10px;">
+      <input id="liq-${rep.id}" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Efectivo contado"
+        style="flex:1;min-width:0;min-height:44px;background:var(--gris2);border:1px solid var(--gris3);border-radius:10px;padding:0 12px;color:var(--blanco);">
+      <button onclick="repartoLiquidar(${rep.id})" style="min-height:44px;background:var(--gris2);border:1px solid var(--amarillo);border-radius:10px;padding:0 14px;color:var(--acento-txt);font-weight:700;">Liquidar</button>
+    </div>` : '';
+  const cerrado = !abierto ? `<div style="font-size:0.8rem;margin-top:6px;color:var(--suave);">Liquidado: contó ${pesos(rep.efectivoDeclarado)}`
+    + (dif === 0 ? ' · <span style="color:var(--ok-txt);font-weight:700;">cuadra</span>'
+       : ` · <span style="color:var(--rojo);font-weight:700;">${dif < 0 ? 'faltaron ' : 'sobraron '}${pesos(Math.abs(dif))}</span>`)
+    + (rep.notasCierre ? ' · ' + rutaEsc(rep.notasCierre) : '') + '</div>' : '';
+  const cargar = abierto && sinCargar.length ? `<button onclick="repartoCargarTodos(${rep.id}, '${sinCargar.map(p => p.id).join(',')}')" style="min-height:44px;background:var(--amarillo);border:none;border-radius:10px;padding:0 14px;color:var(--sobre-marca);font-weight:700;">Cargar ${sinCargar.length}</button>` : '';
+  return `<div style="background:var(--gris);border-radius:14px;padding:12px 14px;margin-bottom:12px;border-left:3px solid ${abierto ? 'var(--amarillo)' : 'var(--gris3)'};">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <div style="flex:1 1 170px;min-width:0;">
+        <div style="font-family:'Archivo',sans-serif;color:var(--blanco);">Reparto de ${rutaEsc(rep.persona || '')}${rep.ruta ? ' · ' + rutaEsc(rep.ruta) : ''}</div>
+        <div style="font-size:0.76rem;color:var(--suave);">${abierto ? 'Abierto' : 'Cerrado'} · ${cifras}</div>
+      </div>
+      ${cargar}
+    </div>${dinero}${liquidar}${cerrado}
+  </div>`;
+}
+
+async function repartoPintarSalidas(donde, fecha, idVendedor) {
+  const caja = document.getElementById(donde);
+  if (!caja) return;
+  const payload = {};
+  if (fecha) payload.fecha = fecha;
+  let r = null;
+  try { r = await supabaseCall('POST', 'rpc/reparto_estado', { p_data: payload }); } catch (e) { r = { ok: false, error: e.message }; }
+  if (!r || !r.ok) { caja.innerHTML = ''; return; }
+  window._repartos = r;
+  const reps = (r.repartos || []).filter(x => idVendedor == null || Number(x.idVendedor) === Number(idVendedor));
+  let html = reps.map(repartoTarjeta).join('');
+  // Sin salida abierta no hay nada que cargar ni que liquidar: el primer paso es abrirla.
+  if (!reps.some(x => x.estatus === 'abierto')) {
+    html += `<div style="background:var(--gris);border:1px dashed var(--gris3);border-radius:14px;padding:12px 14px;margin-bottom:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <div style="flex:1 1 170px;min-width:0;font-size:0.82rem;color:var(--suave2);">Sin salida abierta. Ábrela para cargar el vehículo y liquidar al volver.</div>
+      <button onclick="repartoAbrir('${fecha || ''}', '${idVendedor == null ? '' : idVendedor}')" style="min-height:44px;background:var(--gris2);border:1px solid var(--amarillo);border-radius:10px;padding:0 14px;color:var(--acento-txt);font-weight:700;">Abrir reparto</button>
+    </div>`;
+  }
+  caja.innerHTML = html;
+}
+
+window.repartoAbrir = async function(fecha, idVendedor) {
+  const p = {};
+  if (fecha) p.fecha = fecha;
+  if (idVendedor) p.idVendedor = Number(idVendedor);
+  const r = await supabaseCall('POST', 'rpc/abrir_reparto', { p_data: p }).catch(e => ({ ok: false, error: e.message }));
+  if (!r || !r.ok) { await avisar({ titulo: 'No se pudo abrir el reparto', cuerpo: (r && r.error) || 'Sin respuesta' }); return; }
+  mostrarToast(r.yaEstaba ? 'Ya estaba abierto' : 'Reparto abierto');
+  repartoRefrescar();
+};
+
+window.repartoCargarTodos = async function(idReparto, idsCsv) {
+  const ids = String(idsCsv).split(',').map(Number).filter(Boolean);
+  if (!ids.length) return;
+  const r = await supabaseCall('POST', 'rpc/cargar_pedidos', { p_data: { idReparto, ids } }).catch(e => ({ ok: false, error: e.message }));
+  if (!r || !r.ok) { await avisar({ titulo: 'No se pudo cargar', cuerpo: (r && r.error) || 'Sin respuesta' }); return; }
+  const rech = (r.rechazados || []).length;
+  mostrarToast(`${r.cargados} cargados${rech ? ` · ${rech} sin cargar` : ''}`);
+  repartoRefrescar();
+};
+
+window.repartoLiquidar = async function(idReparto) {
+  const campo = document.getElementById('liq-' + idReparto);
+  const valor = campo && campo.value !== '' ? Number(campo.value) : null;
+  if (valor == null || !isFinite(valor) || valor < 0) { await avisar({ titulo: 'Falta el efectivo contado', cuerpo: 'Escribe cuánto se recibió, aunque sea 0.' }); return; }
+  const sigue = await confirmar({ titulo: 'Liquidar el reparto', cuerpo: `Se cierra con $${valor.toLocaleString('es-MX')} contados. La diferencia queda escrita y no se puede volver a cerrar.`, aceptar: 'Liquidar', cancelar: 'Esperar' });
+  if (!sigue) return;
+  const r = await supabaseCall('POST', 'rpc/cerrar_reparto', { p_data: { idReparto, efectivoDeclarado: valor } }).catch(e => ({ ok: false, error: e.message }));
+  if (!r || !r.ok) { await avisar({ titulo: 'No se pudo liquidar', cuerpo: (r && r.error) || 'Sin respuesta' }); return; }
+  mostrarToast(r.cuadra ? 'Liquidado y cuadra' : `Liquidado · diferencia $${Number(r.diferencia).toLocaleString('es-MX')}`);
+  repartoRefrescar();
+};
+
 async function renderReparto() {
   const cuerpo = document.getElementById('reparto-cuerpo');
   const fecha = document.getElementById('reparto-fecha');
@@ -6005,6 +6115,7 @@ async function renderReparto() {
   if (!r || !r.ok) { cuerpo.innerHTML = `<div style="background:var(--gris);border-radius:14px;padding:16px;color:var(--suave2);">No se pudo cargar el reparto: ${rutaEsc((r && r.error) || 'Sin respuesta')}</div>`; return; }
   window._reparto = r;
   if (fecha && !fecha.value) fecha.value = r.fecha;
+  await repartoPintarSalidas('reparto-salidas', r.fecha, null);
   let html = '';
   for (const ru of r.rutas) html += repartoBloque(rutaEsc(ru.nombre), ru.pedidos, 'ruta:' + ru.id, true);
   for (const g of r.consumidores) html += repartoBloque('Consumidores · ' + rutaEsc(g.nombre || 'sin repartidor'), g.pedidos, 'cons:' + g.idRepartidor, true);
@@ -6208,6 +6319,7 @@ async function renderEntregas() {
       ${pend.length ? `<button onclick="repartoSalir('${pend.join(',')}', 0)" style="flex:1;min-height:44px;background:var(--amarillo);border:none;border-radius:10px;color:var(--sobre-marca);font-weight:700;">Salir</button>` : ''}
       ${pedidos.some(p => p.estatusPedido !== 'Entregado' && p.lat != null) ? `<button onclick="repartoRecorrido('entregas')" style="flex:1;min-height:44px;background:var(--gris2);border:1px solid var(--gris3);border-radius:10px;color:var(--blanco);font-weight:700;">Recorrido</button>` : ''}
     </div></div>`;
+  await repartoPintarSalidas('entregas-salidas', r.fecha, null);
   lista.innerHTML = pedidos.length ? pedidos.map(p => repartoFila(p, repartoBotonEntregar(p))).join('')
     : `<div style="background:var(--gris);border:1px dashed var(--gris3);border-radius:14px;padding:18px;text-align:center;color:var(--suave2);">No tienes entregas hoy.</div>`;
 }
