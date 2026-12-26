@@ -1,5 +1,7 @@
 // api/sheets.js — Vercel Serverless Function v2
-// Maneja: proxy a Google Sheets + envío de SMS/WhatsApp via Twilio
+// NO habla con Google: el nombre es historia (Sheets se retiró en sep 2026) y la
+// ruta se conserva porque la PWA en caché de los clientes la usa para el SMS.
+// Maneja: OTP por SMS/WhatsApp via Twilio + búsqueda de códigos en Open Food Facts
 // Cambios v2: parseo robusto de body, logs informativos, manejo de errores
 
 const https  = require('https');
@@ -436,7 +438,7 @@ module.exports = async function(req, res) {
     }
     console.log('[sheets.js] autorizado:', accion, '-> vendedor', _sesion.id_vendedor, _sesion.rol);
 
-    // El token no sigue hacia Apps Script: no tiene por qué verlo.
+    // El token no sigue más allá: nadie de aquí en adelante tiene por qué verlo.
     delete payload.token;
 
     // ── LOOKUP DE PRODUCTO POR CÓDIGO DE BARRAS ──

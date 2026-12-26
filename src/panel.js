@@ -9776,7 +9776,7 @@ async function procesarCodigoEscaneado(codigo) {
       mostrarToast('Producto ya existe — abriendo edición');
       editarProducto(existSupa[0].id);
     } else {
-      // Buscar info externa (Open Food Facts via Apps Script proxy)
+      // Buscar info externa (Open Food Facts, por /api/sheets)
       let nombre = '';
       let imagen = '';
       try {

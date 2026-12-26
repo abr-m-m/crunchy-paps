@@ -111,7 +111,7 @@ try {
   ok(ajeno.data?.error === 'solo_dueno', `wa_negocio rechaza a quien no es dueño: ${ajeno.data?.error}`);
 
   console.log('\n5. El negocio, por tema');
-  const temas = ['produccion', 'equipo', 'clientes', 'gastos', 'caja', 'reparto', 'prospeccion', 'margen'];
+  const temas = ['produccion', 'equipo', 'clientes', 'gastos', 'caja', 'reparto', 'prospeccion', 'margen', 'insumos'];
   const neg = await Promise.all(temas.map((tema) => correrHerramienta('negocio', { tema, desde: '2026-01-01', hasta: '2026-12-31' }, yo)));
   const N = {};
   temas.forEach((t, i) => { try { N[t] = JSON.parse(neg[i]); } catch { N[t] = null; } ok(N[t]?.ok === true, `${t}: ${neg[i].length} caracteres`); });
@@ -122,7 +122,8 @@ try {
     sql(`select right(c.telefono,10) tel, o.total, o.direccion, o.cp, o.notas, o.canal, o.estatus_pedido, c.direccion cdir
            from ordenes o join clientes c on c.id=o.id_cliente where right(regexp_replace(c.telefono,'[^0-9]','','g'),10) in (${LISTA})`),
     sql(`select (select coalesce(sum(monto),0) from gastos where fecha between '2026-01-01' and '2026-12-31' and coalesce(estatus,'')<>'rechazado') g,
-                (select count(*) from prospectos) p, (select count(*) from clientes) c,
+                (select count(*) from prospectos) p, (select count(*) from insumos where activo) i,
+                (select c.costo_unidad from insumos_costos c join insumos x on x.id=c.id_insumo where x.nombre='Papa' and vigente_desde<=current_date order by vigente_desde desc, c.id desc limit 1) papa, (select count(*) from clientes) c,
                 (select count(*) from caja_dias where estatus='abierta' and fecha < current_date) k`),
   ]);
   console.log('\n6. Mirando las filas');
@@ -137,6 +138,8 @@ try {
   ok(Number(N.gastos?.total) === Number(v.g), `gastos cuadra con la tabla: ${N.gastos?.total}`);
   ok(suma(N.prospeccion?.prospectosPorEstatus) === Number(v.p), `prospectos cuadra: ${v.p}`);
   ok(suma(N.clientes?.porTipo) === Number(v.c), `clientes cuadra: ${v.c}`);
+  ok((N.insumos?.costos || []).length === Number(v.i), `insumos activos cuadra: ${v.i}`);
+  ok(Number((N.insumos?.costos || []).find((x) => x.insumo === 'Papa')?.costo) === Number(v.papa), `la papa, a su costo vigente: ${v.papa}`);
   ok(Number(N.caja?.cajasSinCerrar) === Number(v.k), `cajas sin cerrar cuadra: ${v.k}`);
 } finally {
   await limpiar();

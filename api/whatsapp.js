@@ -595,7 +595,7 @@ function sistema(id) {
     // problema y reconocerlo.
     id.esDueno
       ? '- negocio: todo lo demas del negocio, por tema: produccion, equipo, clientes, gastos, caja, '
-        + 'reparto, prospeccion y margen. Si la pregunta es amplia, consulta varios temas y junta la '
+        + 'reparto, prospeccion, margen e insumos. Si la pregunta es amplia, consulta varios temas y junta la '
         + 'respuesta. Si trae una `nota` que cambia la conclusion, dila. De redes sociales y sueldos '
         + 'NO hay datos en el sistema.'
       : '',
@@ -1207,7 +1207,7 @@ async function pasarConUnaPersona(entrada, id) {
 // ahora porque la tarea 7 (crear_pedido, que escribe) y las herramientas de
 // negocio para Abraham y el equipo se cuelgan exactamente de aqui.
 const TEMAS_NEGOCIO = ['produccion', 'equipo', 'clientes', 'gastos', 'caja', 'reparto',
-  'prospeccion', 'margen'];
+  'prospeccion', 'margen', 'insumos'];
 
 function herramientasPara(id) {
   const lista = [
@@ -1460,6 +1460,7 @@ function herramientasPara(id) {
         + 'reparto: que falta por entregar, rutas y salidas. '
         + 'prospeccion: prospectos y visitas. '
         + 'margen: venta menos costo del producto, por mes. '
+        + 'insumos: lo que cuesta cada insumo hoy y las existencias capturadas. '
         + 'Para una pregunta general («como va el negocio») consulta varios temas y ventas. '
         + 'La respuesta puede traer una `nota` con lo que el dato NO incluye: si cambia la '
         + 'conclusion, dilo. Ahi no hay redes sociales ni sueldos.',
