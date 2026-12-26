@@ -168,7 +168,12 @@ const listarCarpeta = ({ ruta, ext }) => {
     .sort();
 };
 
-const DOCS = [...FIJOS, ...CARPETAS.flatMap(listarCarpeta)];
+// 26 dic 2026: el Excel de la app vieja trae una hoja `vendedor` con las contraseñas
+// del equipo en texto plano. Ni al espejo privado: git las guardaria para siempre.
+// Lo que se respalda es lo que salga de el ya limpio, no el original.
+const CON_SECRETOS = (doc) => doc.startsWith('historico/pedidos-2025/') && /\.xls[xm]?$/i.test(doc);
+
+const DOCS = [...FIJOS, ...CARPETAS.flatMap(listarCarpeta)].filter((d) => !CON_SECRETOS(d));
 
 const soloRevisar = process.argv.includes('--revisar');
 
