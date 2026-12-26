@@ -376,6 +376,15 @@ function puedePedir(id) {
 function puedeLevantarPedido(id) {
   return puedePedir(id) && !(id && id.esDueno);
 }
+
+// El dueño no compra, pero SI dicta el pedido de un cliente suyo. Es lo que pidio
+// el 26 dic 2026 -«Puedes tomar pedidos de mis clientes por WhatsApp?»-, y es otra
+// cosa que lo del 22 dic: aquello es que el cliente escriba y pida para si mismo.
+// Quien decide de verdad es `wa_crear_pedido`, que exige `esDueno` en el servidor
+// con el telefono que Meta firmo; esto solo evita ofrecer lo que luego fallaria.
+function levantaPorOtro(id) {
+  return !!(id && id.esDueno);
+}
 function pideConDireccion(id) {
   return String(id && id.nivel || '').toLowerCase() === 'consumidor';
 }
@@ -463,9 +472,23 @@ function sistema(id) {
     // tienda; si `esVendedor` fuera primero, lo perderia en silencio.
     id.esDueno
       ? `Escribe ${id.nombre || 'el dueno'}, el DUENO de Crunchy Paps. No le vendas ni le `
-        + 'ofrezcas el catalogo: es quien manda. Contesta lo que te pregunte del negocio con las '
-        + 'herramientas que tengas, y si no tienes herramienta para algo, dilo claro en vez de '
-        + 'rodearlo.'
+        + 'ofrezcas el catalogo: es quien manda. Eres SU asistente del negocio, no un vendedor: '
+        + 'puede preguntarte de ventas, pedidos, clientes, gastos, produccion, inventario, la '
+        + 'gente o lo que sea, y tu contestas con las herramientas que tengas. '
+        // EL ALCANCE, DICHO Y NO ADIVINADO (26 dic 2026). Sale de `herramientasPara`,
+        // no de una lista escrita aqui: una lista a mano miente en cuanto alguien
+        // añade una herramienta (regla 1). Nacio de una conversacion real: el 26 dic
+        // a las 02:39 el agente contesto «no tengo NINGUNA herramienta para crear
+        // pedidos... quedo apuntado para construirla», cuando la tenian todos menos
+        // el. Abraham leyo eso y concluyo que lo del 22 dic no se habia construido.
+        + 'Estas son TODAS tus herramientas hoy: '
+        + herramientasPara(id).map((h) => h.name).join(', ') + '. '
+        + 'Lo que no este en esa lista NO lo puedes consultar: no lo inventes ni lo deduzcas de '
+        + 'lo que sepas del negocio. Di que no tienes herramienta para eso, nombrando QUE te '
+        + 'falta, y apuntalo con registrar_hueco. '
+        + 'Y cuidado con una cosa: que TU no puedas hacer algo desde aqui no significa que el '
+        + 'sistema no lo haga. Di «yo no puedo hacer eso desde aqui», nunca «eso no existe» ni '
+        + '«hay que construirlo», porque no te consta.'
       : id.esCliente
       ? `Escribe ${id.nombre}. Nivel de precio: ${id.nivel}.`
         + (id.esVendedor ? ` Ademas es del equipo (${id.rol}).` : '')
@@ -478,7 +501,20 @@ function sistema(id) {
     // modelo que no le venda. Salio de MIRAR el prompt armado (regla 30): decia
     // «no le ofrezcas el catalogo» y tres lineas despues «para comprar, mandale
     // crunchypaps.mx».
-    id.esDueno ? '' :
+    // AL DUEÑO SI SE LE DAN instrucciones de pedido desde el 26 dic 2026, pero
+    // son otras: el no compra, DICTA el pedido de un cliente suyo.
+    id.esDueno
+      ? 'Puedes levantarle el pedido A UN CLIENTE SUYO, no a el. Lo primero que necesitas es el '
+        + 'TELEFONO de ese cliente: pideselo antes de cotizar nada y pasalo en `paraTelefono` a '
+        + 'catalogo, fecha_entrega, cotizar y crear_pedido, las cuatro. El precio, el catalogo y '
+        + 'la fecha salen de ESE cliente -una tienda no paga lo mismo que un consumidor-, asi que '
+        + 'sin su telefono cotizarias mal y el pedido te lo rechazaria el sistema. Si el cliente '
+        + 'todavia no esta dado de alta, manda tambien su nombre, calle y numero, colonia y C.P. '
+        + 'y se da de alta solo; si ya esta, deja esos campos vacios para no pisarle su direccion. '
+        + 'Solo repartimos en la Ciudad de Mexico, C.P. 01000 a 16999. Antes de crearlo, dile al '
+        + 'dueño el total y espera a que te lo confirme. El pedido queda PENDIENTE de que el '
+        + 'equipo lo confirme, y eso se lo dices al cerrarlo.'
+      :
     pideConDireccion(id)
       ? 'Puedes levantarle el pedido aqui mismo. Antes de crearlo necesitas CUATRO cosas: su '
         + 'nombre, la calle y numero, la colonia y el codigo postal; y que CONFIRME el total con '
@@ -547,6 +583,9 @@ function sistema(id) {
         + (pideConDireccion(id)
             ? ' Para esta persona necesitas ademas su nombre, calle y numero, colonia y CP.'
             : '')
+      : levantaPorOtro(id)
+      ? '- crear_pedido: registra el pedido de un CLIENTE del dueño. Solo con el telefono de ese '
+        + 'cliente, despues de cotizar con el y de que el dueño confirme el total.'
       : '',
     (!id.esDueno && Array.isArray(AJ.avisar_a) && AJ.avisar_a.filter(Boolean).length)
       ? '- pasar_con_una_persona: avisa al equipo. Si piden hablar con alguien, si no puedes hacer algo, o si hay un reclamo.'
@@ -554,6 +593,12 @@ function sistema(id) {
     // Al dueño no se le dice que puede escalar -no tiene a quien- sino que lo
     // que no puedas contestar se APUNTA. Es la diferencia entre pasar el
     // problema y reconocerlo.
+    id.esDueno
+      ? '- negocio: todo lo demas del negocio, por tema: produccion, equipo, clientes, gastos, caja, '
+        + 'reparto, prospeccion y margen. Si la pregunta es amplia, consulta varios temas y junta la '
+        + 'respuesta. Si trae una `nota` que cambia la conclusion, dila. De redes sociales y sueldos '
+        + 'NO hay datos en el sistema.'
+      : '',
     id.esDueno
       ? '- ventas: lo que vendio el NEGOCIO en un periodo, y cuando fue el ultimo dia con ventas. No la confundas con mis_pedidos, que solo ve los de quien escribe.'
       : '',
@@ -848,16 +893,20 @@ function detalleParaPedido(detalle) {
   return detalle.map((d) => ({ ...d, caja: Number(d.piezasPorCaja) || 0 }));
 }
 
-async function crearPedidoConfirmado(entrada, id) {
+// `id` es quien ESCRIBE (y de donde sale el permiso); `idp`, para quien es el
+// pedido (y de donde salen el precio y la direccion). Son el mismo salvo que lo
+// dicte el dueño.
+async function crearPedidoConfirmado(entrada, id, idp = id) {
   // El permiso lo decide el NIVEL, no el flag aprobado_b2b. El plan decia
   // `if (!id.aprobadoB2B)`, que es exactamente el bug del 14 nov: hay clientes
   // con tipo_id = 1 y aprobado_b2b = true, y a esos el agente les habria
   // levantado un pedido a precio de consumidor.
-  if (!puedeLevantarPedido(id)) {
-    if (id && id.esDueno) {
-      return 'A Abraham no le levantes pedidos: el es el dueño, no un cliente. '
-        + 'Si quiere registrar una venta, la pantalla de pedidos es la suya.';
-    }
+  const porOtro = levantaPorOtro(id);
+  if (porOtro && (!idp.paraOtro || idp.esDueno)) {
+    return 'NO crees el pedido: falta el telefono del CLIENTE para quien es. El dueño no se '
+      + 'pide a si mismo. Pideselo y vuelve a cotizar con el.';
+  }
+  if (!porOtro && !puedeLevantarPedido(id)) {
     return 'Esta persona no es una tienda aprobada: NO puedes crear pedidos. '
       + 'Mandale https://crunchypaps.mx para que compre ahi.';
   }
@@ -870,14 +919,14 @@ async function crearPedidoConfirmado(entrada, id) {
   // SE VUELVE A COTIZAR AQUI, con el nivel del servidor. Lo que el modelo haya
   // dicho antes en la conversacion no se usa: el hilo guarda texto, y un texto
   // que dice "son $1,800" no es un precio, es un recuerdo.
-  const c = await cotizarLineas((entrada && entrada.lineas) || [], id.nivel);
+  const c = await cotizarLineas((entrada && entrada.lineas) || [], idp.nivel);
   if (!c.ok) return `NO crees el pedido ni digas que quedo hecho. No pude cotizar (${c.error}).`;
 
   // Los datos de entrega SOLO del consumidor, y recortados aqui para que una
   // direccion de dos mil caracteres no entre a la base. Vacios si no toca: el
   // servidor los rechaza antes de crear nada.
   const entrega = {};
-  if (pideConDireccion(id)) {
+  if (pideConDireccion(idp)) {
     entrega.nombreCliente = String((entrada && entrada.nombre) || '').trim().slice(0, 120);
     entrega.direccion = String((entrada && entrada.direccion) || '').trim().slice(0, 250);
     entrega.colonia = String((entrada && entrada.colonia) || '').trim().slice(0, 120);
@@ -891,6 +940,7 @@ async function crearPedidoConfirmado(entrada, id) {
     p_telefono: id.telefono,
     p_data: {
       ...entrega,
+      ...(porOtro ? { paraTelefono: idp.telefono } : {}),
       metodoEntrega: 'domicilio',
       fechaEntrega: fecha,
       tipoPagoId: 1,
@@ -900,7 +950,9 @@ async function crearPedidoConfirmado(entrada, id) {
       productos: detalleParaPedido(c.detalle),
       // El id del mensaje de Meta: si Meta reintenta el webhook, la clave es la
       // misma y crear_pedido devuelve el pedido que ya existe en vez de otro.
-      idempotencyKey: 'wa-' + id.telefono + '-' + id.idMensaje,
+      // Con el cliente dentro: dos pedidos de dos clientes dictados en UN mensaje
+      // comparten `idMensaje`, y sin esto el segundo volveria como «duplicado».
+      idempotencyKey: 'wa-' + id.telefono + '-' + id.idMensaje + (porOtro ? '-' + idp.telefono : ''),
     },
   });
 
@@ -928,6 +980,9 @@ async function crearPedidoConfirmado(entrada, id) {
       // sistema: le falta un dato y lo tiene que pedir.
       return 'NO digas que quedo hecho. Faltan datos para entregarlo: pidele su nombre, '
         + 'la calle y numero, la colonia y el codigo postal, y vuelve a crear el pedido.';
+    }
+    if (j.error === 'ese_eres_tu') {
+      return 'NO se creo: ese telefono es el del propio dueño. Pidele el del cliente.';
     }
     if (j.error === 'fuera_de_zona') {
       return 'NO digas que quedo hecho. Ese codigo postal esta fuera de la Ciudad de Mexico y ahi '
@@ -1151,6 +1206,9 @@ async function pasarConUnaPersona(entrada, id) {
 // Hoy las cuatro son de lectura y las tiene todo el mundo. La estructura se monta
 // ahora porque la tarea 7 (crear_pedido, que escribe) y las herramientas de
 // negocio para Abraham y el equipo se cuelgan exactamente de aqui.
+const TEMAS_NEGOCIO = ['produccion', 'equipo', 'clientes', 'gastos', 'caja', 'reparto',
+  'prospeccion', 'margen'];
+
 function herramientasPara(id) {
   const lista = [
   {
@@ -1290,36 +1348,47 @@ function herramientasPara(id) {
     });
   }
 
-  // EL DUEÑO NO COMPRA, y esto hay que escribirlo desde hoy. Hasta el 22 dic
-  // sobraba: Abraham no es una tienda, asi que `puedePedir` ya lo dejaba fuera.
-  // Al entrar `consumidor` en la lista, su numero -que wa_identidad resuelve
-  // como consumidor con esDueno- empezo a cumplirla, y el agente le habria
-  // ofrecido levantarle un pedido A EL. El prompt lleva diciendo desde el 14 nov
-  // que no le ofrezca comprar; esto es lo mismo, pero donde se decide.
-  //
-  // No va tambien en el servidor a proposito, y no es un olvido de la regla 41:
-  // no hay privilegio que escalar ni precio que filtrar. Lo peor que pasa si
-  // alguien se la salta es un pedido suyo a su nombre. Lo que cierran las dos
-  // cerraduras -quien compra a precio de mayoreo, quien escribe en la base- ya
-  // esta cerrado en `wa_crear_pedido`.
-  if (puedeLevantarPedido(id)) {
+  // EL DUEÑO NO COMPRA PARA SI, pero desde el 26 dic 2026 dicta el pedido de un
+  // cliente suyo: a el le llega la herramienta con `paraTelefono` obligatorio.
+  if (puedeLevantarPedido(id) || levantaPorOtro(id)) {
     // LA ENTREGA (22 dic 2026). Al consumidor se le piden cuatro campos mas. A
     // una tienda NO: su direccion ya esta en `clientes`, y mandarla aqui se la
     // sobreescribiria. El schema solo GUIA al modelo; quien los exige de verdad
     // es `wa_crear_pedido`, en el servidor (regla 35).
     const propsPedido = {};
     const reqPedido = ['lineas', 'fechaEntrega', 'notas'];
-    if (pideConDireccion(id)) {
-      propsPedido.nombre = { type: 'string', description: 'Como se llama quien recibe. Preguntaselo si no lo sabes.' };
-      propsPedido.direccion = { type: 'string', description: 'Calle y numero, con interior o referencia si la hay.' };
-      propsPedido.colonia = { type: 'string', description: 'La colonia.' };
-      propsPedido.cp = { type: 'string', description: 'Codigo postal, 5 digitos. Solo repartimos en CDMX: de 01000 a 16999.' };
+    const porOtro = levantaPorOtro(id);
+    if (pideConDireccion(id) || porOtro) {
+      propsPedido.nombre = { type: 'string', description: porOtro
+        ? 'Como se llama quien recibe. Cadena vacia si el cliente YA esta dado de alta.'
+        : 'Como se llama quien recibe. Preguntaselo si no lo sabes.' };
+      propsPedido.direccion = { type: 'string', description: porOtro
+        ? 'Calle y numero de quien recibe. Cadena vacia si el cliente YA esta dado de alta.'
+        : 'Calle y numero, con interior o referencia si la hay.' };
+      propsPedido.colonia = { type: 'string', description: porOtro ? 'La colonia. Vacia si ya esta dado de alta.' : 'La colonia.' };
+      propsPedido.cp = { type: 'string', description: 'Codigo postal, 5 digitos. Solo repartimos en CDMX: de 01000 a 16999.'
+        + (porOtro ? ' Vacio si el cliente YA esta dado de alta.' : '') };
       reqPedido.push('nombre', 'direccion', 'colonia', 'cp');
+    }
+    // El cliente DESTINO. Solo el dueño, y sin esto el pedido naceria a su
+    // nombre: `wa_crear_pedido` resuelve la identidad del telefono que reciba.
+    if (porOtro) {
+      propsPedido.paraTelefono = { type: 'string',
+        description: 'Los 10 digitos del telefono del CLIENTE para quien es el pedido. '
+          + 'Obligatorio: sin el, el pedido quedaria a nombre del dueño. Pideselo si no lo sabes.' };
+      reqPedido.push('paraTelefono');
     }
     lista.push({
       name: 'crear_pedido',
-      description: 'Crea el pedido en el sistema. Usala SOLO cuando ya cotizaste y el cliente '
-        + 'confirmo ese total con sus palabras. El pedido queda PENDIENTE de que el equipo lo '
+      description: (porOtro
+        ? 'Crea en el sistema el pedido DE UN CLIENTE del dueño, no del dueño. Necesitas el '
+          + 'telefono de ese cliente en `paraTelefono`. El precio y la fecha son los que le tocan '
+          + 'a EL, no al dueño, asi que cotiza con su telefono en mente y confirmalo con el dueño '
+          + 'antes de crearlo. Si ese cliente no esta dado de alta, manda tambien nombre, '
+          + 'direccion, colonia y C.P.: con ellos se da de alta solo. '
+        : 'Crea el pedido en el sistema. Usala SOLO cuando ya cotizaste y el cliente '
+          + 'confirmo ese total con sus palabras. ')
+        + 'El pedido queda PENDIENTE de que el equipo lo '
         + 'confirme, y eso se le dice al cliente. No la uses para "apartar" ni para probar.',
       strict: true,
       input_schema: {
@@ -1371,6 +1440,37 @@ function herramientasPara(id) {
           hasta: { type: 'string', description: 'AAAA-MM-DD. Cadena vacia para hoy.' },
         },
         required: ['desde', 'hasta'],
+        additionalProperties: false,
+      },
+      strict: true,
+    });
+  }
+
+  // EL RESTO DEL NEGOCIO (26 dic 2026). Las ventas siguen en `ventas`: dos
+  // herramientas para la misma pregunta acabarian dando dos numeros (regla 63).
+  if (id.esDueno) {
+    lista.push({
+      name: 'negocio',
+      description: 'Datos del negocio por tema. '
+        + 'produccion: lotes, kg disponibles, pedidos por armar. '
+        + 'equipo: cada persona con sus ventas, jornadas y visitas. '
+        + 'clientes: cuantos hay, los mejores y la ultima compra de cada tienda. '
+        + 'gastos: lo registrado, por categoria. '
+        + 'caja: movimientos y cajas sin cerrar. '
+        + 'reparto: que falta por entregar, rutas y salidas. '
+        + 'prospeccion: prospectos y visitas. '
+        + 'margen: venta menos costo del producto, por mes. '
+        + 'Para una pregunta general («como va el negocio») consulta varios temas y ventas. '
+        + 'La respuesta puede traer una `nota` con lo que el dato NO incluye: si cambia la '
+        + 'conclusion, dilo. Ahi no hay redes sociales ni sueldos.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          tema: { type: 'string', enum: TEMAS_NEGOCIO, description: 'De que quiere saber.' },
+          desde: { type: 'string', description: 'AAAA-MM-DD. Cadena vacia para los ultimos 90 dias.' },
+          hasta: { type: 'string', description: 'AAAA-MM-DD. Cadena vacia para hoy.' },
+        },
+        required: ['tema', 'desde', 'hasta'],
         additionalProperties: false,
       },
       strict: true,
@@ -1476,12 +1576,56 @@ function herramientasPara(id) {
     });
   }
 
+  // El cliente DESTINO, en las tres herramientas cuya respuesta depende de QUIEN
+  // RECIBE. Se añade aqui y en bloque, no esquema por esquema, porque olvidarlo
+  // en una sola las descuadra: cotizar con el nivel del dueño y crear el pedido
+  // con el del cliente devuelve `precio_cambiado` delante del tendero (regla 59).
+  if (levantaPorOtro(id)) {
+    const DEPENDEN_DE_QUIEN_RECIBE = ['catalogo', 'fecha_entrega', 'cotizar'];
+    for (const h of lista) {
+      if (!DEPENDEN_DE_QUIEN_RECIBE.includes(h.name)) continue;
+      h.input_schema.properties = h.input_schema.properties || {};
+      h.input_schema.properties.paraTelefono = {
+        type: 'string',
+        description: 'Los 10 digitos del cliente para quien es el pedido. El precio, el catalogo '
+          + 'y la fecha de entrega salen de EL, no del dueño. Cadena vacia si la pregunta es del '
+          + 'dueño para si mismo.',
+      };
+      h.input_schema.required = [...(h.input_schema.required || []), 'paraTelefono'];
+    }
+  }
+
   return lista;
 }
 
+// EL CLIENTE DESTINO (26 dic 2026). Cuando el dueño levanta el pedido de otra
+// persona, el catalogo, el precio y la fecha de entrega son los de ELLA, no los
+// suyos. Se resuelve UNA vez y aqui, no herramienta por herramienta: cotizar con
+// el nivel del dueño y crear el pedido con el del cliente daria `precio_cambiado`
+// en la cara del tendero (regla 59).
+//
+// Y el nivel SIGUE sin viajar: lo que entra es un TELEFONO y quien decide el
+// nivel es `wa_identidad`, en el servidor. Lo otro -que el modelo pudiera elegir
+// el nivel de precio- es lo que vigila `tools/probar-wa-herramientas.mjs`.
+async function identidadEfectiva(id, entrada) {
+  const crudo = String((entrada && entrada.paraTelefono) || '').trim();
+  if (!crudo || !(id && id.esDueno)) return id;
+  const tel = crudo.replace(/[^0-9]/g, '');
+  const r = tel.length >= 10
+    ? await transporte('rpc/wa_identidad', 'POST', { p_telefono: tel }) : null;
+  const d = r && r.ok && r.data;
+  // FALLA CERRADO. Caer a `id` cotizaria con el nivel del dueño sin avisar.
+  if (!d || d.ok !== true) return null;
+  return { ...d, telefono: tel, paraOtro: true };
+}
+
 async function correrHerramienta(nombre, entrada, id) {
+  // A partir de aqui, `id` es quien ESCRIBE y `idp` para quien es el pedido.
+  // Son el mismo objeto salvo que el dueño mande `paraTelefono`.
+  const idp = await identidadEfectiva(id, entrada);
+  if (!idp) return 'No reconozco ese telefono de cliente. Tienen que ser 10 digitos: pideselo otra vez. NO cotices ni crees nada.';
   if (nombre === 'catalogo') {
-    const col = COLUMNA_PRECIO[id.nivel] || COLUMNA_PRECIO.consumidor;
+    const col = COLUMNA_PRECIO[idp.nivel] || COLUMNA_PRECIO.consumidor;
     // `descontinuado` se filtra ademas de `activo`: cotizar_linea rechaza los
     // descontinuados, asi que ofrecerlos seria prometer algo que no se puede cobrar.
     // El resto del filtrado va en clasificarProducto, con su prueba cruzada.
@@ -1499,7 +1643,7 @@ async function correrHerramienta(nombre, entrada, id) {
     if (!r.ok) return 'No pude leer el catalogo. Dile que lo intentas en un momento y no inventes precios.';
     const filas = [];
     for (const p of (Array.isArray(r.data) ? r.data : [])) {
-      const c = clasificarProducto(p, id.nivel, col);
+      const c = clasificarProducto(p, idp.nivel, col);
       if (c.fuera) continue;
       filas.push({
         id: p.id, sabor: p.sabor, presentacion: p.presentacion, gramos: p.gramos,
@@ -1528,7 +1672,7 @@ async function correrHerramienta(nombre, entrada, id) {
       return conCaja ? `${base}|${f.caja3 || '-'}|${f.caja6 || '-'}|${f.caja12 || '-'}` : base;
     }).join('\n');
 
-    return `Precios para nivel ${id.nivel}, en pesos.\n${cab}\n${cuerpo}`;
+    return `Precios para nivel ${idp.nivel}, en pesos.\n${cab}\n${cuerpo}`;
   }
 
   if (nombre === 'fecha_entrega') {
@@ -1536,7 +1680,7 @@ async function correrHerramienta(nombre, entrada, id) {
     // letras o de cuatro digitos se ignora y la funcion cae a la regla de la
     // hora limite, que es lo que hacia antes de hoy.
     const cpPedido = String((entrada && entrada.cp) || '').trim();
-    const datos = { telefono: id.telefono };
+    const datos = { telefono: idp.telefono };
     if (/^[0-9]{5}$/.test(cpPedido)) datos.cp = cpPedido;
     const r = await transporte('rpc/obtener_fecha_entrega', 'POST', { p_data: datos });
     if (!r.ok || !r.data) return 'No pude calcular la fecha de entrega.';
@@ -1547,7 +1691,7 @@ async function correrHerramienta(nombre, entrada, id) {
   }
 
   if (nombre === 'cotizar') {
-    const c = await cotizarLineas((entrada && entrada.lineas) || [], id.nivel);
+    const c = await cotizarLineas((entrada && entrada.lineas) || [], idp.nivel);
     if (!c.ok) {
       // El error se traduce a una INSTRUCCION, no a un codigo. "granel_no_soportado"
       // le deja al modelo inventarse que hacer; "quita esa linea" no.
@@ -1563,10 +1707,10 @@ async function correrHerramienta(nombre, entrada, id) {
       const salida = comoSalir[c.error] || `No pude cotizar (${c.error}). Dile que no se lo pudiste calcular y que el equipo le confirma.`;
       return 'NO le des ningun total al cliente. ' + salida;
     }
-    return JSON.stringify({ nivelDePrecio: id.nivel, total: c.total, lineas: c.detalle });
+    return JSON.stringify({ nivelDePrecio: idp.nivel, total: c.total, lineas: c.detalle });
   }
 
-  if (nombre === 'crear_pedido') return crearPedidoConfirmado(entrada, id);
+  if (nombre === 'crear_pedido') return crearPedidoConfirmado(entrada, id, idp);
 
   if (nombre === 'pasar_con_una_persona') return pasarConUnaPersona(entrada, id);
 
@@ -1578,6 +1722,20 @@ async function correrHerramienta(nombre, entrada, id) {
     if (!r.ok || !r.data || r.data.ok !== true) {
       console.error('wa: wa_ventas fallo', r.status);
       return 'No pude consultar las ventas. Dilo asi en vez de dar un numero.';
+    }
+    return JSON.stringify(r.data);
+  }
+
+  if (nombre === 'negocio') {
+    const lim = (v) => (/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(v || '')) ? String(v) : null);
+    // El permiso lo comprueba `wa_negocio` con este telefono, el que firmo Meta.
+    const r = await transporte('rpc/wa_negocio', 'POST', {
+      p_telefono: id.telefono, p_tema: String((entrada && entrada.tema) || ''),
+      p_desde: lim(entrada && entrada.desde), p_hasta: lim(entrada && entrada.hasta),
+    });
+    if (!r.ok || !r.data || r.data.ok !== true) {
+      console.error('wa: wa_negocio fallo', r.status, r.data && r.data.error);
+      return 'No pude consultar ese dato. Dilo asi en vez de dar un numero.';
     }
     return JSON.stringify(r.data);
   }

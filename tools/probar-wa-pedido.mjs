@@ -107,8 +107,9 @@ const pedir = async (id, entrada) => {
 
 // ── 1. La herramienta solo existe para quien puede pedir ────────────────────
 console.log('\n1. crear_pedido no le llega al modelo si quien escribe no puede pedir');
-// 22 dic 2026: el consumidor PASO a poder pedir. Quien no puede es el dueño.
-for (const [id, debe] of [[TIENDA, true], [CONSUMIDOR, true], [DUENO, false]]) {
+// 22 dic 2026: el consumidor PASO a poder pedir. 26 dic: el dueño tambien la tiene,
+// pero solo para el pedido de un CLIENTE; a su nombre lo rechaza el codigo (abajo).
+for (const [id, debe] of [[TIENDA, true], [CONSUMIDOR, true], [DUENO, true]]) {
   const tiene = herramientasPara(id).some((h) => h.name === 'crear_pedido');
   // El dueño tambien es `nivel: consumidor`, asi que la etiqueta lleva el nombre:
   // «consumidor: no la tiene» al lado de «consumidor: la tiene» no se entiende.
@@ -118,9 +119,9 @@ for (const [id, debe] of [[TIENDA, true], [CONSUMIDOR, true], [DUENO, false]]) {
 // el nivel decide el precio, el flag no decide nada.
 ok(CONSUMIDOR.aprobadoB2B === true, 'y el consumidor de la prueba trae aprobado_b2b = true, como el real');
 
-console.log('\n   Y aunque se llame a mano, el codigo la rechaza');
+console.log('\n   El dueño, sin decir para que cliente es: el codigo lo rechaza');
 const colada = await pedir(DUENO, PEDIDO);
-ok(/no le levantes pedidos/i.test(colada.txt), `al dueño le dijo: "${colada.txt.slice(0, 60)}..."`);
+ok(/falta el telefono del CLIENTE/i.test(colada.txt), `al dueño le dijo: "${colada.txt.slice(0, 60)}..."`);
 ok(colada.enviado === undefined, 'y no mando NADA al servidor');
 // Esconder la herramienta no basta: el codigo que CORRE tiene que decir lo
 // mismo que la lista, o queda un boton invisible que sigue funcionando.

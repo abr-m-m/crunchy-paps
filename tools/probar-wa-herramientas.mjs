@@ -103,10 +103,29 @@ console.log('\nAl DUEÑO no se le ofrece ESCALAR: el ES el equipo');
   ok(!dueno.includes('pasar_con_una_persona'), 'al dueño NO se le ofrece');
   ok(dueno.includes('registrar_hueco'), 'y a cambio tiene registrar_hueco');
   ok(!tendero.includes('registrar_hueco'), 'que el tendero no tiene');
-  // Esta linea era GRATIS hasta el 22 dic -el dueño no es una tienda, asi que
-  // `puedePedir` ya lo dejaba fuera-. Al entrar `consumidor` en la lista pasa a
-  // depender de la guarda `!id.esDueno` de herramientasPara: ahora sostiene algo.
-  ok(!dueno.includes('crear_pedido'), 'el dueño tampoco levanta pedidos a su nombre');
+  // 26 dic 2026: el dueño SI tiene `crear_pedido`, pero para levantar el de un
+  // CLIENTE. Lo que esta linea defendia -que no se pida a si mismo- ya no lo
+  // sostiene la ausencia de la herramienta, sino que `paraTelefono` sea
+  // OBLIGATORIO en su esquema y que el servidor rechace su propio numero.
+  // Se comprueba la propiedad, no la forma vieja (regla 53).
+  ok(dueno.includes('crear_pedido'), 'el dueño levanta el pedido de un cliente');
+  const esqDueno = herramientasPara(DUENO).find((h) => h.name === 'crear_pedido').input_schema;
+  ok((esqDueno.required || []).includes('paraTelefono'),
+     'y `paraTelefono` es obligatorio: sin el, el pedido seria a su nombre');
+  const esqTendero = herramientasPara(PERFILES[1]).find((h) => h.name === 'crear_pedido');
+  ok(esqTendero && !('paraTelefono' in (esqTendero.input_schema.properties || {})),
+     'el tendero NO puede pedir por otro: ni siquiera existe el campo');
+  // Las cuatro que dependen de quien recibe lo llevan, o cotizaria con un nivel
+  // y cobraria con otro (regla 59).
+  const conDestino = herramientasPara(DUENO)
+    .filter((h) => 'paraTelefono' in (h.input_schema.properties || {})).map((h) => h.name).sort();
+  ok(conDestino.join(',') === 'catalogo,cotizar,crear_pedido,fecha_entrega',
+     `las cuatro que dependen del cliente llevan paraTelefono: ${conDestino.join(',')}`);
+  // El prompt lista «tus unicas fuentes». Una herramienta que el dueño tiene y esa
+  // lista calla es como el agente acaba negando lo que si puede hacer.
+  const txt = [].concat(sistema(DUENO)).join('\n');
+  const calladas = herramientasPara(DUENO).map((h) => h.name).filter((n) => !txt.includes(`- ${n}:`));
+  ok(calladas.length === 0, `el prompt explica TODAS sus herramientas${calladas.length ? ' — faltan: ' + calladas.join(', ') : ''}`);
   usarAjustesDePrueba({});
 }
 

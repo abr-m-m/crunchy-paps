@@ -132,8 +132,9 @@ ok(nombres({ nivel: 'consumidor', esCliente: false }).includes('crear_pedido'),
   'alguien que escribe por primera vez: SI — es el caso de Jocelyn');
 ok(nombres({ nivel: 'tienda', esCliente: true, idCliente: 9 }).includes('crear_pedido'),
   'tienda: sigue teniendola');
-ok(!nombres({ nivel: 'consumidor', esDueno: true, esVendedor: true }).includes('crear_pedido'),
-  'EL DUENO: no. El prompt lleva desde el 14 nov diciendo que a el no se le vende');
+// 26 dic 2026: el dueño SI la tiene, pero solo para el pedido de un cliente.
+ok(pedidoDe({ nivel: 'consumidor', esDueno: true, esVendedor: true }).input_schema.required.includes('paraTelefono'),
+  'EL DUENO: solo para otro, con el telefono del cliente obligatorio');
 
 console.log('\n   Y al consumidor se le piden cuatro datos mas que a la tienda');
 {
