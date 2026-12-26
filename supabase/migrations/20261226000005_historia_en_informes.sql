@@ -125,8 +125,8 @@ begin
   with
   -- Pedidos válidos del periodo. Con filtro de producto, solo los que lo llevan.
   ord as (
-    select o.id, o.id_vendedor, o.nombre_vendedor, o.estatus_pago, o.estatus_pedido,
-           o.es_historia, o.total, o.subtotal - coalesce(o.descuento, 0) as neto, coalesce(o.descuento, 0) as cupon,
+    select o.id, o.id_vendedor, coalesce(nullif(btrim(o.nombre_vendedor), ''), 'Sin vendedor') as nombre_vendedor,
+           o.estatus_pago, o.estatus_pedido, o.es_historia, o.total, o.subtotal - coalesce(o.descuento, 0) as neto, coalesce(o.descuento, 0) as cupon,
            coalesce(o.envio, 0) as envio, coalesce(o.descuento_envio, 0) as descuento_envio,
            (o.fecha_orden at time zone 'America/Mexico_City')::date as f
       from bi.ordenes_con_historia o
