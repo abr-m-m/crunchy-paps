@@ -1116,6 +1116,9 @@ function _rangoInforme() {
     const fin = new Date(hoy.getFullYear(), hoy.getMonth(), 0);
     return { desde: _iso(ini), hasta: _iso(fin) };
   }
+  if (p === 'anio') return { desde: hoy.getFullYear() + '-01-01', hasta: _iso(hoy) };
+  if (p === '2025') return { desde: '2025-01-01', hasta: '2025-12-31' };
+  if (p === 'todo') return { desde: '2025-01-01', hasta: _iso(hoy) };   // ahi empieza la historia
   if (p === 'libre') {
     return {
       desde: (document.getElementById('fi-desde') || {}).value || '',
@@ -1170,7 +1173,7 @@ function _pintarNotaFiltro(d) {
   const fmt = (s) => {
     if (!s) return '';
     const p = String(s).slice(0, 10).split('-');
-    return p[2] + '/' + p[1];
+    return p[2] + '/' + p[1] + '/' + p[0].slice(2);
   };
   let txt = 'Del ' + fmt(d.desde) + ' al ' + fmt(d.hasta) + ' (' + d.dias +
             ' día' + (d.dias === 1 ? '' : 's') + ') · se compara contra ' +
@@ -1180,6 +1183,11 @@ function _pintarNotaFiltro(d) {
            ': el dinero son subtotales de esas líneas, no el total de los pedidos';
   }
   txt += ' · «Por entregar» y «Por cobrar» son saldo global, no del periodo';
+  const h = d.historia;
+  if (h && Number(h.pedidos)) {
+    txt = `Incluye ${Number(h.pedidos).toLocaleString('es-MX')} pedidos de la app anterior ($${Math.round(Number(h.neto)).toLocaleString('es-MX')}), del ` +
+          fmt(h.desde) + ' al ' + fmt(h.hasta) + '. No traen costo ni saldo por cobrar · ' + txt;
+  }
   el.textContent = txt;
 }
 
@@ -1244,12 +1252,21 @@ function pintarDashboard() {
   const avancePct = objetivo > 0 ? Math.round((mtdAct / objetivo) * 100) : 0;
 
   // Ventas por día (MTD)
-  const vd = Array.isArray(D.ventas_dia) ? D.ventas_dia : [];
+  let vd = Array.isArray(D.ventas_dia) ? D.ventas_dia : [];
+  // Mas de tres meses en barras de un dia no se lee: se agrupa por mes. Con la
+  // historia de 2025 un año entero ya es una pregunta normal.
+  const porMes = vd.length > 92;
+  if (porMes) {
+    const m = new Map();
+    vd.forEach(x => { const k = String(x.fecha).slice(0, 7); m.set(k, (m.get(k) || 0) + (Number(x.monto) || 0)); });
+    const varios = new Set([...m.keys()].map(k => k.slice(0, 4))).size > 1;
+    vd = [...m].map(([k, monto]) => ({ dia: ['E','F','M','A','M','J','J','A','S','O','N','D'][Number(k.slice(5)) - 1] + (varios && k.endsWith('-01') ? k.slice(2, 4) : ''), nombre: k, monto }));
+  }
   const maxDia = Math.max(1, ...vd.map(x => Number(x.monto) || 0));
   const barrasDia = vd.length ? vd.map(x => {
     const m = Number(x.monto) || 0;
     return `<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:8px;">
-      <div style="width:100%;background:var(--amarillo);border-radius:3px 3px 0 0;height:${Math.round((m/maxDia)*60)}px;min-height:${m>0?3:0}px;" title="Día ${x.dia}: $${m.toLocaleString('es-MX')}"></div>
+      <div style="width:100%;background:var(--amarillo);border-radius:3px 3px 0 0;height:${Math.round((m/maxDia)*60)}px;min-height:${m>0?3:0}px;" title="${x.nombre || 'Día ' + x.dia}: $${m.toLocaleString('es-MX')}"></div>
       <div style="font-size:0.48rem;color:var(--suave);">${x.dia}</div>
     </div>`;
   }).join('') : '<div style="color:var(--suave);font-size:0.78rem;">Sin ventas este mes</div>';
@@ -1304,7 +1321,7 @@ function pintarDashboard() {
           <div style="background:${pct>=100?'#4caf50':'var(--amarillo)'};height:100%;width:${Math.max(2,Math.round((ventas/maxVend)*100))}%;"></div>
         </div>
         <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.66rem;margin-bottom:4px;">
-          <span style="color:var(--suave);">${pedidos} pedido${pedidos===1?'':'s'} este mes</span>
+          <span style="color:var(--suave);">${pedidos} pedido${pedidos===1?'':'s'}${_filtroInf.desde || _filtroInf.hasta ? '' : ' este mes'}</span>
           <span style="font-weight:700;color:${pctPend>0?'var(--error-txt)':'var(--ok-txt)'};">${pctPend}% pend. de pago${pend>0?` (${pend})`:''}</span>
         </div>
         ${id != null ? `
@@ -1331,8 +1348,8 @@ function pintarDashboard() {
 
   // Comparativo MTD vs MTD
   const deltaTxt = deltaPct === null
-    ? '<span style="color:var(--suave);font-size:0.72rem;">sin mes anterior para comparar</span>'
-    : `<span style="font-weight:700;color:${deltaPct>=0?'var(--ok-txt)':'var(--error-txt)'};">${deltaPct>=0?'▲':'▼'} ${Math.abs(deltaPct)}%</span> <span style="color:var(--suave);font-size:0.72rem;">vs mismo periodo mes anterior ($${mtdPrev.toLocaleString('es-MX')})</span>`;
+    ? '<span style="color:var(--suave);font-size:0.72rem;">sin periodo anterior para comparar</span>'
+    : `<span style="font-weight:700;color:${deltaPct>=0?'var(--ok-txt)':'var(--error-txt)'};">${deltaPct>=0?'▲':'▼'} ${Math.abs(deltaPct)}%</span> <span style="color:var(--suave);font-size:0.72rem;">vs ${_filtroInf.desde || _filtroInf.hasta ? 'el periodo anterior' : 'mismo periodo mes anterior'} ($${mtdPrev.toLocaleString('es-MX')})</span>`;
 
   // Objetivo vs avance
   const objBloque = objetivo > 0 ? `
@@ -1380,7 +1397,7 @@ function pintarDashboard() {
        <div style="font-size:0.66rem;color:var(--suave);margin-top:4px;">Producto después de descuentos, sin envío</div>
        <div style="margin:4px 0 12px;">${deltaTxt}</div>
        <div style="display:flex;align-items:flex-end;gap:2px;height:70px;">${barrasDia}</div>
-       <div style="font-size:0.58rem;color:var(--suave);text-align:center;margin-top:2px;">ingreso neto por día</div>`) +
+       <div style="font-size:0.58rem;color:var(--suave);text-align:center;margin-top:2px;">ingreso neto por ${porMes ? 'mes' : 'día'}</div>`) +
     card('Bruto y neto', bloqueIngresos) +
     card('Objetivo vs avance', objBloque) +
     card('Estatus de pedidos',
@@ -2132,7 +2149,10 @@ const _RES_MESES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct',
 function _resMesCorto(clave) {
   const p = String(clave || '').split('-');
   if (p.length === 3) return String(Number(p[2]));          // dia: 1, 2, 3…
-  return p.length === 2 ? _RES_MESES[Number(p[1]) - 1] || clave : clave;
+  if (p.length !== 2) return clave;
+  // Con la historia de 2025 hay dos eneros: el que no es de este año lo dice.
+  const anio = p[0] === String(new Date().getFullYear()) ? '' : ' ' + p[0].slice(2);
+  return (_RES_MESES[Number(p[1]) - 1] || clave) + anio;
 }
 // Para el titular hace falta la fecha entera, no solo el numero del dia.
 function _resCuboLargo(clave) {
@@ -2216,7 +2236,9 @@ function _resLinea(valores, etiquetas) {
   // vuelven una mancha. Se enseña una de cada cinco, y la ultima siempre.
   const salto = etiquetas.length > 14 ? 5 : 1;
   const textos = etiquetas.map((e, i) => {
-    const ver = (i % salto === 0) || i === etiquetas.length - 1;
+    // La ultima siempre; y la penultima marcada se calla si quedaria encima de ella.
+    const resta = etiquetas.length - 1 - i;
+    const ver = resta === 0 || (i % salto === 0 && resta >= salto - 1);
     // `overflow:hidden` NO: con treinta dias cada hueco mide 5 px y «16» se
     // cortaba a «1». Como los huecos de al lado van vacios, dejar que el texto
     // se salga del suyo no pisa nada y se lee entero.
@@ -2275,7 +2297,7 @@ async function renderResultados() {
   cont.innerHTML = '<div style="color:var(--suave);font-size:0.8rem;">Cargando resultados…</div>';
   let r;
   try {
-    const _p = { token: tokenVendedor(), meses: 12 };
+    const _p = { token: tokenVendedor(), meses: 36 };   // la serie arranca en la primera venta, ene 2025
     if (_resMesElegido) _p.mes = _resMesElegido;
     r = await supabaseCall('POST', 'rpc/resultados_tendencia', { p_data: _p });
   } catch (e) { r = null; }
@@ -2327,7 +2349,10 @@ async function renderResultados() {
   const margen = r.margen;
   if (Array.isArray(margen) && margen.length) {
     const porMes = Object.fromEntries(margen.map((m) => [m.mes, m]));
-    const vals = serie.map((m) => (porMes[m.mes] ? Number(porMes[m.mes].margen_pct) : 0));
+    // Desde el primer mes COSTEADO: la historia no trae costo, y un 0 ahi se
+    // leeria como «no se gano nada» en vez de «no se sabe».
+    const conCosto = serie.filter((m) => m.mes >= margen[0].mes);
+    const vals = conCosto.map((m) => (porMes[m.mes] ? Number(porMes[m.mes].margen_pct) : 0));
     const ultMargen = margen[margen.length - 1];
     const pct = Number(ultMargen.margen_pct);
     tarjetas.push(_resTarjeta({
@@ -2343,8 +2368,8 @@ async function renderResultados() {
       chip: { txt: pct < 15 ? 'bajo' : (pct < 30 ? 'justo' : 'sano'),
               bg: pct < 15 ? 'var(--error-bg)' : (pct < 30 ? 'var(--aviso-bg)' : 'var(--ok-bg)'),
               fg: pct < 15 ? 'var(--error-txt)' : (pct < 30 ? 'var(--aviso-txt)' : 'var(--ok-txt)') },
-      techo: 'Sale del motor de costeo, línea a línea. Solo cuenta lo que tiene costo cargado.',
-      valores: vals, etiquetas,
+      techo: 'Sale del motor de costeo, línea a línea. Solo cuenta lo que tiene costo cargado: la app anterior no lo traía.',
+      valores: vals, etiquetas: conCosto.map((m) => _resMesCorto(m.mes)),
     }));
   }
 
@@ -2375,7 +2400,8 @@ async function renderResultados() {
   const emb = r.embudo || [];
   if (emb.length) {
     const porMes = Object.fromEntries(emb.map((m) => [m.mes, m]));
-    const vals = serie.map((m) => (porMes[m.mes] ? Number(porMes[m.mes].conversion_pct) : 0));
+    const medidos = serie.filter((m) => m.mes >= emb[0].mes);   // antes no se registraban visitas
+    const vals = medidos.map((m) => (porMes[m.mes] ? Number(porMes[m.mes].conversion_pct) : 0));
     const ult = emb[emb.length - 1];
     tarjetas.push(_resTarjeta({
       titulo: 'Del catálogo al pedido',
@@ -2387,7 +2413,7 @@ async function renderResultados() {
         ? Math.round((Number(ult.conversion_pct) - Number(emb[emb.length - 2].conversion_pct)) /
                      Math.max(Number(emb[emb.length - 2].conversion_pct), 0.01) * 100) : null,
       techo: 'Solo sesiones de consumidor: las del equipo se excluyen, porque abren el checkout para cerrar una venta ya hecha y convierten casi al 100 %.',
-      valores: vals, etiquetas,
+      valores: vals, etiquetas: medidos.map((m) => _resMesCorto(m.mes)),
     }));
   }
 
@@ -2411,6 +2437,7 @@ async function renderResultados() {
               aria-label="Grano de la tendencia">${opciones}</select>
       <span class="res-ult">última venta: ${ultVenta}</span>
     </div>
+    ${r.historia && r.historia.desde ? `<div style="font-size:0.74rem;color:var(--suave);margin:-4px 0 10px;">De ${_resMesCorto(r.historia.desde)} a ${_resMesCorto(r.historia.hasta)} son ventas de la app anterior.</div>` : ''}
     <div class="res-rejilla">
       ${tarjetas.join('')}
     </div>`;
@@ -4200,10 +4227,11 @@ window.imprimirTicket = function() {
 // Cache global de vendedores activos (para selectores de reasignación)
 let _vendedoresActivos = [];
 
-// ── Clientes de 2025 por cotejar ─────────────────────────────────────────
-// De la app vieja quedaron clientes SIN telefono. Si alguien de hoy se llama
-// parecido, se le enseña al dueño y el decide. Un nombre no es identidad: por eso
-// esto vive aqui y nunca se le pregunta al que entra.
+// ── Clientes de 2025 sin telefono ────────────────────────────────────────
+// De la app anterior. Van en dos grupos porque la mayoria eran CONSUMIDORES y esto
+// vive en B2B: sin la etiqueta se confunden con tiendas (Abraham, 26 dic 2026).
+// Si alguien de hoy se llama parecido, decide el dueño: un nombre no es identidad,
+// y por eso nunca se le pregunta al que entra.
 async function pintarCotejo2025() {
   const caja = document.getElementById('b2b-cotejo');
   if (!caja) return;
@@ -4211,26 +4239,63 @@ async function pintarCotejo2025() {
   const pend = (r && r.ok && r.pendientes) || [];
   if (!pend.length) { caja.style.display = 'none'; caja.innerHTML = ''; return; }
   const pesos = n => '$' + Number(n || 0).toLocaleString('es-MX', { maximumFractionDigits: 0 });
-  const boton = (texto, args, fuerte) => `<button onclick="cotejar2025(${args})" style="min-height:44px;border-radius:10px;padding:0 12px;font-weight:700;${fuerte ? 'background:var(--amarillo);border:none;color:var(--sobre-marca);' : 'background:var(--gris2);border:1px solid var(--gris3);color:var(--blanco);'}">${texto}</button>`;
-  caja.innerHTML = `<details style="background:var(--gris);border-radius:14px;padding:12px 14px;">
-    <summary style="min-height:32px;cursor:pointer;font-family:'Archivo',sans-serif;color:var(--blanco);">Clientes de 2025 por cotejar · ${pend.length}</summary>
-    <div style="font-size:0.78rem;color:var(--suave);margin:4px 0 6px;">No tenían teléfono. Si es la misma persona, su historia queda en su ficha de hoy.</div>
-    ${pend.map(p => `<div style="border-top:1px solid var(--gris3);padding:10px 0;">
-      <div style="font-weight:700;color:var(--blanco);">${rutaEsc(p.nombre)}</div>
+  const estilo = fuerte => `min-height:44px;border-radius:10px;padding:0 12px;font-weight:700;${fuerte ? 'background:var(--amarillo);border:none;color:var(--sobre-marca);' : 'background:var(--gris2);border:1px solid var(--gris3);color:var(--blanco);'}`;
+  const boton = (texto, llamada, fuerte) => `<button onclick="${llamada}" style="${estilo(fuerte)}">${texto}</button>`;
+  const ficha = p => { const id = Number(p.idApp); return `<div style="border-top:1px solid var(--gris3);padding:10px 0;">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <span style="font-weight:700;color:var(--blanco);">${rutaEsc(p.nombre)}</span>
+        <span style="font-size:0.68rem;font-weight:600;border-radius:999px;padding:2px 9px;${p.esNegocio ? 'background:var(--aviso-bg);color:var(--aviso-txt);' : 'background:var(--gris2);color:var(--suave2);'}">${p.esNegocio ? 'Negocio' : 'Consumidor'}</span>
+      </div>
       <div style="font-size:0.76rem;color:var(--suave);">${Number(p.compras) ? `${p.compras} compra${Number(p.compras) === 1 ? '' : 's'} · ${pesos(p.venta)} · última ${rutaEsc(p.ultima)}` : 'Sin compras registradas'}${p.vendedor ? ' · con ' + rutaEsc(p.vendedor) : ''}</div>
       ${p.candidatos.map(c => `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;">
-        <div style="flex:1 1 150px;min-width:0;font-size:0.84rem;color:var(--blanco);">¿Es ${rutaEsc(c.nombre)}?<div style="font-size:0.74rem;color:var(--suave);">Hoy · tel. termina en ${rutaEsc(c.terminacion)}${c.faltan ? ' · le faltan datos' : ''}</div></div>
-        ${boton('Sí, es', `${Number(p.idApp)},${Number(c.id)},true`, true)}${boton('No es', `${Number(p.idApp)},${Number(c.id)},false`, false)}</div>`).join('')}
-    </div>`).join('')}</details>`;
+        <div style="flex:1 1 150px;min-width:0;font-size:0.84rem;color:var(--blanco);">¿Es ${rutaEsc(c.nombre)}?<div style="font-size:0.74rem;color:var(--suave);">Hoy · ${rutaEsc(c.tipo || 'Consumidor')} · tel. termina en ${rutaEsc(c.terminacion)}${c.faltan ? ' · le faltan datos' : ''}</div></div>
+        ${boton('Sí, es', `cotejar2025(${id},${Number(c.id)},true)`, true)}${boton('No es', `cotejar2025(${id},${Number(c.id)},false)`, false)}</div>`).join('')}
+      <button id="c25-abrir-${id}" onclick="abrirTel2025(${id})" style="min-height:44px;background:none;border:none;padding:0;color:var(--acento-txt);font-weight:700;">Tengo su número</button>
+      <div id="c25-${id}" style="display:none;gap:8px;flex-wrap:wrap;">
+        <input class="inp" id="c25-tel-${id}" type="tel" inputmode="numeric" maxlength="16" placeholder="10 dígitos" aria-label="Teléfono de ${rutaEsc(p.nombre)}" style="flex:1 1 130px;min-width:0;min-height:44px;">
+        <select id="c25-tipo-${id}" class="inp" aria-label="Qué es" style="flex:1 1 130px;min-width:0;min-height:44px;">
+          <option value="consumidor"${p.esNegocio ? '' : ' selected'}>Consumidor</option><option value="tienda"${p.esNegocio ? ' selected' : ''}>Tienda</option><option value="restaurante">Restaurante</option><option value="mayorista">Mayorista</option>
+        </select>
+        ${boton('Guardar', `guardarTel2025(${id})`, true)}
+      </div>
+    </div>`; };
+  const grupo = (titulo, filas) => filas.length ? `<div style="font-family:'Archivo',sans-serif;font-size:0.9rem;color:var(--blanco);margin-top:14px;">${titulo} · ${filas.length}</div>${filas.map(ficha).join('')}` : '';
+  caja.innerHTML = `<details style="background:var(--gris);border-radius:14px;padding:12px 14px;">
+    <summary style="min-height:32px;cursor:pointer;font-family:'Archivo',sans-serif;color:var(--blanco);">Compraron en 2025 y falta su teléfono · ${pend.length}</summary>
+    <div style="font-size:0.78rem;color:var(--suave);margin-top:4px;">Los que más compraron van primero. Al enlazarlos, su historia queda en su ficha.</div>
+    ${grupo('Negocios', pend.filter(p => p.esNegocio))}${grupo('Consumidores', pend.filter(p => !p.esNegocio))}</details>`;
   caja.style.display = '';
 }
+async function refrescarCotejo2025() {
+  const abierto = !!document.querySelector('#b2b-cotejo details[open]');
+  await pintarCotejo2025();
+  const d = document.querySelector('#b2b-cotejo details'); if (d && abierto) d.open = true;
+}
+window.abrirTel2025 = function(id) {
+  document.getElementById('c25-abrir-' + id).style.display = 'none';
+  document.getElementById('c25-' + id).style.display = 'flex';
+  document.getElementById('c25-tel-' + id).focus();
+};
+window.guardarTel2025 = async function(idApp, confirmado) {
+  const p = { token: tokenVendedor(), idApp, telefono: document.getElementById('c25-tel-' + idApp).value,
+              tipo: document.getElementById('c25-tipo-' + idApp).value, confirmar: !!confirmado };
+  const r = await supabaseCall('POST', 'rpc/completar_cliente_2025', { p_data: p }).catch(() => null);
+  if (r && r.error === 'ya_existe') {
+    const si = await confirmar({ titulo: 'Ese número ya está registrado', cuerpo: `Hoy es de «${r.nombre || 'sin nombre'}». ¿Es la misma persona? Su ficha de hoy no cambia; solo se le enlaza la historia.`, aceptar: 'Sí, es', cancelar: 'No' });
+    if (si) return window.guardarTel2025(idApp, true);
+    return;
+  }
+  if (!r || !r.ok) { await avisar({ titulo: 'No se pudo guardar', cuerpo: (r && r.error) || 'Sin respuesta' }); return; }
+  mostrarToast(r.porAprobar ? 'Registrado. Falta aprobarlo en Pendientes' : (r.nuevo ? 'Registrado con su historia' : 'Historia enlazada'));
+  const abierto = !!document.querySelector('#b2b-cotejo details[open]');
+  await renderB2B();
+  const d = document.querySelector('#b2b-cotejo details'); if (d && abierto) d.open = true;
+};
 window.cotejar2025 = async function(idApp, idCliente, esElMismo) {
   const r = await supabaseCall('POST', 'rpc/cotejar_cliente_2025', { p_data: { token: tokenVendedor(), idApp, idCliente, esElMismo } }).catch(() => null);
   if (!r || !r.ok) { await avisar({ titulo: 'No se pudo guardar', cuerpo: (r && r.error) || 'Sin respuesta' }); return; }
   mostrarToast(esElMismo ? 'Historia enlazada' : 'Anotado, no se vuelve a preguntar');
-  const abierto = !!document.querySelector('#b2b-cotejo details[open]');
-  await pintarCotejo2025();
-  const d = document.querySelector('#b2b-cotejo details'); if (d && abierto) d.open = true;
+  await refrescarCotejo2025();
 };
 
 async function renderB2B() {
@@ -4265,7 +4330,7 @@ async function renderB2B() {
       return;
     }
     const arr = resC.clientes;
-    if (esAdminEstricto()) pintarCotejo2025();
+    if (esAdminEstricto()) await pintarCotejo2025();
     // El RPC pagina (tope 200). Si hay más, decirlo en vez de perder filas en
     // silencio. La paginación de la interfaz queda pendiente.
     if (typeof resC.total === 'number' && resC.total > arr.length) {

@@ -16,7 +16,7 @@ const kj = JSON.parse(kout.slice(kout.search(/[[{]/))), ks = Array.isArray(kj) ?
 const PUB = ks.find((k) => String(k.api_key || '').startsWith('sb_publishable_')).api_key;
 const rpc = async (n, b, perfil) => { const r = await fetch(`https://${REF}.supabase.co/rest/v1/${n}`, { method: b ? 'POST' : 'GET', headers: { apikey: PUB, authorization: `Bearer ${PUB}`, 'content-type': 'application/json', ...(perfil ? { 'accept-profile': perfil } : {}) }, body: b && JSON.stringify(b) }); return { s: r.status, j: await r.json().catch(() => null) }; };
 let fallos = 0; const ok = (c, m) => { console.log((c ? '  ok    ' : '  FALLA ') + m); if (!c) fallos++; };
-const IDS = '990001,990002,990003,990004,990005', TELS = "'5588000001','5588000002','5588000003','5588000004','5588000005'";
+const IDS = '990001,990002,990003,990004,990005,990006,990007', TELS = "'5588000001','5588000002','5588000003','5588000004','5588000005','5588000006','5588000007'";
 const limpiar = () => sql(`delete from historico.app_clientes where id in (${IDS}); delete from public.clientes where telefono in (${TELS}); select 1 x`);
 await limpiar();
 try {
@@ -44,12 +44,48 @@ try {
   const TA = ana.j.token, TC = carla.j.token, pend = async (tk) => (await rpc('rpc/clientes_2025_por_cotejar', { p_data: { token: tk } })).j;
   const p = await pend(TA); if (!p.ok) console.log('   respondio:', JSON.stringify(p).slice(0, 400));
   const x = p.pendientes?.find((q) => q.idApp === 990004);
-  ok(!!x && x.candidatos.length === 1 && x.candidatos[0].faltan === true, 'el dueño ve la pareja, y que le faltan datos'); ok(!p.pendientes.some((q) => q.idApp === 990005), 'quien no se parece a nadie no sale');
+  ok(!!x && x.candidatos.length === 1 && x.candidatos[0].faltan === true, 'el dueño ve la pareja, y que le faltan datos'); ok(p.pendientes.find((q) => q.idApp === 990005)?.candidatos.length === 0, 'quien no se parece a nadie sale sin candidatos');
   ok(!JSON.stringify(p).includes('5588000004'), 'solo la terminacion del telefono'); const cid = x?.candidatos[0].id;
   const d = (tk, o) => rpc('rpc/cotejar_cliente_2025', { p_data: { token: tk, idApp: 990004, idCliente: cid, ...o } });
   ok((await pend(TC)).ok === false && (await pend('nada')).ok === false && (await d(TC, { esElMismo: true })).j.ok === false, 'ni una vendedora ni un extraño');
-  await d(TA, { esElMismo: false }); ok(!(await pend(TA)).pendientes.some((q) => q.idApp === 990004), '«No es» no se vuelve a preguntar');
+  await d(TA, { esElMismo: false }); ok((await pend(TA)).pendientes.find((q) => q.idApp === 990004)?.candidatos.length === 0, '«No es» no se vuelve a preguntar');
   ok((await d(TA, { esElMismo: true })).j.ok === true && (await d(TA, { esElMismo: true })).j.ok === false, '«Si es» enlaza, y una sola vez');
+  console.log('\nSin mezclar, y «tengo su numero»');
+  await sql(`insert into historico.app_clientes (id,nombre,tipo) values (990006,'Zutano Numerado','Consumidor'), (990007,'Changarro Numerado','Tienda Tradicional') on conflict do nothing; select 1 x`);
+  const p2 = (await pend(TA)).pendientes, uno = (i) => p2.find((q) => q.idApp === i);
+  ok(uno(990006)?.esNegocio === false && uno(990007)?.esNegocio === true, 'cada uno dice si era consumidor o negocio');
+  ok(uno(990005)?.candidatos.length === 0, 'y salen todos los que no tienen telefono, aunque no se parezcan a nadie');
+  const c25 = async (tk, idApp, telefono, tipo, confirmar) => (await rpc('rpc/completar_cliente_2025', { p_data: { token: tk, idApp, telefono, tipo, confirmar } })).j;
+  ok((await c25(TC, 990006, '5588000006', 'consumidor')).ok === false, 'solo el dueño');
+  ok((await c25(TA, 990006, '123', 'consumidor')).ok === false && (await c25(TA, 990006, '5588000006', 'x')).ok === false
+    && /equipo/.test((await c25(TA, 990006, '5500000003', 'consumidor')).error), 'rechaza numeros malos, tipos raros y numeros del equipo');
+  const a1 = await c25(TA, 990006, '55 8800 0006', 'consumidor'), a2 = await c25(TA, 990007, '5588000007', 'tienda');
+  ok(a1.ok && a1.nuevo && !a1.porAprobar && a2.ok && a2.porAprobar, 'el consumidor queda listo; la tienda, por aprobar');
+  const ya = await c25(TA, 990005, '5588000001', 'consumidor');
+  ok(ya.error === 'ya_existe' && ya.nombre === 'Completa Zutanez', 'si el numero ya es de alguien, primero dice de quien');
+  ok((await c25(TA, 990005, '5588000001', 'consumidor', true)).ok, 'y con tu confirmacion lo enlaza');
+  const [m] = await sql(`select direccion d, nombre n from public.clientes where telefono='5588000001'`);
+  ok(m.d === 'Calle Buena 1' && m.n === 'Completa Zutanez', 'sin cambiarle la ficha');
+
+  console.log('\nEn los informes');
+  const dash = async (desde, hasta, x) => (await rpc('rpc/dashboard_resumen', { p_data: { token: TA, desde, hasta, ...x } })).j.data;
+  const REAL = `coalesce(tipo_interno,'')='' and estatus_pedido<>'Cancelado'`;
+  const [y25, jun, nat, res, abr, [real]] = await Promise.all([
+    dash('2025-01-01', '2025-12-31'), dash('2026-05-07', '2026-12-31'), dash('2025-01-01', '2025-12-31', { sabor: 'Naturales' }),
+    rpc('rpc/resultados_tendencia', { p_data: { token: TA, meses: 36 } }), rpc('rpc/resultados_tendencia', { p_data: { token: TA, mes: '2025-04' } }),
+    sql(`select (select coalesce(sum(coalesce(subtotal,0)-coalesce(descuento,0)),0) from ordenes where ${REAL} and (fecha_orden at time zone 'America/Mexico_City')::date between '2026-05-07' and '2026-12-31') j,
+      (select coalesce(sum(total),0) from ordenes where ${REAL} and estatus_pago<>'Pagado') c,
+      (select round(sum(venta),2) from bi.h_app_ventas where fecha between '2025-04-01' and '2025-04-30') a,
+      (select round(sum(total),2) from historico.app_lineas l join historico.app_ordenes o on o.id=l.id_orden
+        where o.fecha between '2025-01-01' and '2025-12-31' and lower(regexp_replace(l.sabor,'^abts ','','i'))='natural') n`)]);
+  ok(Math.round(y25.mtd_actual) === 88404 && y25.historia.pedidos === 1282, `2025 completo: $${Math.round(y25.mtd_actual)}, y dice que viene de la app anterior`);
+  ok(Number(jun.mtd_actual) === Number(real.j) && Number(real.j) > 0 && jun.historia.pedidos === 0, `de mayo a diciembre de 2026, ya con esta app, no cambio: $${jun.mtd_actual}`);
+  ok(Number(y25.por_cobrar_monto) === Number(real.c), 'por cobrar sigue siendo solo lo de hoy');
+  ok(Number(nat.mtd_actual) === Number(real.n) && !y25.top_sabores.some((q) => /^abts|^natural$/i.test(q.sabor)), `«Natural» y «Abts Natural» son Naturales: $${nat.mtd_actual}`);
+  const S = res.j.serie, M = res.j.margen || [], ab = S.find((q) => q.mes === '2025-04');
+  ok(S[0].mes === '2025-01' && Number(ab.neto) === Number(real.a), `la grafica arranca en ene 2025 y abril cuadra: $${real.a}`);
+  ok(!M.some((q) => q.mes < '2026-05'), 'los meses sin costo NO aparecen con margen');
+  ok(abr.j.grano === 'day' && abr.j.serie.length === 30 && ab.kg > 0, `un mes de 2025 se abre por dia, y trae kilos (${ab.kg})`);
   ok((await rpc('app_clientes?select=*', null, 'historico')).s >= 400, 'la llave publica no alcanza el esquema historico');
 } finally { await limpiar(); }
 console.log(fallos ? `\n${fallos} FALLAN` : '\nTodo en verde'); process.exit(fallos ? 1 : 0);
