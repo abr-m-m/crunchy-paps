@@ -4200,6 +4200,39 @@ window.imprimirTicket = function() {
 // Cache global de vendedores activos (para selectores de reasignación)
 let _vendedoresActivos = [];
 
+// ── Clientes de 2025 por cotejar ─────────────────────────────────────────
+// De la app vieja quedaron clientes SIN telefono. Si alguien de hoy se llama
+// parecido, se le enseña al dueño y el decide. Un nombre no es identidad: por eso
+// esto vive aqui y nunca se le pregunta al que entra.
+async function pintarCotejo2025() {
+  const caja = document.getElementById('b2b-cotejo');
+  if (!caja) return;
+  const r = await supabaseCall('POST', 'rpc/clientes_2025_por_cotejar', { p_data: { token: tokenVendedor() } }).catch(() => null);
+  const pend = (r && r.ok && r.pendientes) || [];
+  if (!pend.length) { caja.style.display = 'none'; caja.innerHTML = ''; return; }
+  const pesos = n => '$' + Number(n || 0).toLocaleString('es-MX', { maximumFractionDigits: 0 });
+  const boton = (texto, args, fuerte) => `<button onclick="cotejar2025(${args})" style="min-height:44px;border-radius:10px;padding:0 12px;font-weight:700;${fuerte ? 'background:var(--amarillo);border:none;color:var(--sobre-marca);' : 'background:var(--gris2);border:1px solid var(--gris3);color:var(--blanco);'}">${texto}</button>`;
+  caja.innerHTML = `<details style="background:var(--gris);border-radius:14px;padding:12px 14px;">
+    <summary style="min-height:32px;cursor:pointer;font-family:'Archivo',sans-serif;color:var(--blanco);">Clientes de 2025 por cotejar · ${pend.length}</summary>
+    <div style="font-size:0.78rem;color:var(--suave);margin:4px 0 6px;">No tenían teléfono. Si es la misma persona, su historia queda en su ficha de hoy.</div>
+    ${pend.map(p => `<div style="border-top:1px solid var(--gris3);padding:10px 0;">
+      <div style="font-weight:700;color:var(--blanco);">${rutaEsc(p.nombre)}</div>
+      <div style="font-size:0.76rem;color:var(--suave);">${Number(p.compras) ? `${p.compras} compra${Number(p.compras) === 1 ? '' : 's'} · ${pesos(p.venta)} · última ${rutaEsc(p.ultima)}` : 'Sin compras registradas'}${p.vendedor ? ' · con ' + rutaEsc(p.vendedor) : ''}</div>
+      ${p.candidatos.map(c => `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;">
+        <div style="flex:1 1 150px;min-width:0;font-size:0.84rem;color:var(--blanco);">¿Es ${rutaEsc(c.nombre)}?<div style="font-size:0.74rem;color:var(--suave);">Hoy · tel. termina en ${rutaEsc(c.terminacion)}${c.faltan ? ' · le faltan datos' : ''}</div></div>
+        ${boton('Sí, es', `${Number(p.idApp)},${Number(c.id)},true`, true)}${boton('No es', `${Number(p.idApp)},${Number(c.id)},false`, false)}</div>`).join('')}
+    </div>`).join('')}</details>`;
+  caja.style.display = '';
+}
+window.cotejar2025 = async function(idApp, idCliente, esElMismo) {
+  const r = await supabaseCall('POST', 'rpc/cotejar_cliente_2025', { p_data: { token: tokenVendedor(), idApp, idCliente, esElMismo } }).catch(() => null);
+  if (!r || !r.ok) { await avisar({ titulo: 'No se pudo guardar', cuerpo: (r && r.error) || 'Sin respuesta' }); return; }
+  mostrarToast(esElMismo ? 'Historia enlazada' : 'Anotado, no se vuelve a preguntar');
+  const abierto = !!document.querySelector('#b2b-cotejo details[open]');
+  await pintarCotejo2025();
+  const d = document.querySelector('#b2b-cotejo details'); if (d && abierto) d.open = true;
+};
+
 async function renderB2B() {
   await cargarRutasCache();
   const lista = document.getElementById('b2b-lista');
@@ -4232,6 +4265,7 @@ async function renderB2B() {
       return;
     }
     const arr = resC.clientes;
+    if (esAdminEstricto()) pintarCotejo2025();
     // El RPC pagina (tope 200). Si hay más, decirlo en vez de perder filas en
     // silencio. La paginación de la interfaz queda pendiente.
     if (typeof resC.total === 'number' && resC.total > arr.length) {

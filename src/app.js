@@ -3570,6 +3570,83 @@ window.onDirInput = function(v) {
 };
 
 // ══════════════════════════════════
+// COMPLETAR DATOS (26 dic 2026)
+// ══════════════════════════════════
+// Quien ya era cliente antes de esta app esta dado de alta con lo que se tenia
+// -a veces solo nombre y telefono-. Al volver se le pide lo que falta para
+// llevarle un pedido. No bloquea: puede ver el catalogo y dejarlo para despues,
+// y el checkout se lo sigue exigiendo. Una TIENDA no pasa por aqui: su puerta es
+// el formulario B2B, que ademas espera la aprobacion.
+function faltanDatosDeEntrega(c) {
+  return !!c && ['nombre', 'direccion', 'colonia', 'cp'].some(k => !String(c[k] || '').trim());
+}
+function pintarFaltanDatos() {
+  const caja = document.getElementById('falta-datos');
+  if (!caja) return;
+  if (esVendedor || tipoCliente !== 'consumidor' || window._faltanDatosLuego || !faltanDatosDeEntrega(clienteActual)) {
+    caja.style.display = 'none'; caja.innerHTML = ''; return;
+  }
+  if (caja.innerHTML) return;   // ya esta pintada: no borrar lo que va escribiendo
+  const campo = (id, rotulo, valor, extra) => `<label for="${id}" style="display:block;font-size:0.76rem;color:var(--suave2);margin-top:10px;">${rotulo}</label>
+    <input class="inp" id="${id}" ${extra || ''} style="width:100%;min-height:44px;margin-top:4px;">`;
+  caja.innerHTML = `<div style="background:var(--gris);border-radius:14px;padding:14px 16px;">
+    <div style="font-family:'Archivo',sans-serif;color:var(--blanco);font-size:1rem;">Qué gusto verte de nuevo</div>
+    <div style="font-size:0.82rem;color:var(--suave2);margin-top:2px;">Completa tus datos y tu próximo pedido sale más rápido.</div>
+    <div id="fd-abrir" style="display:flex;gap:8px;margin-top:10px;">
+      <button onclick="abrirFaltanDatos()" style="flex:1;min-height:44px;background:var(--amarillo);border:none;border-radius:10px;color:var(--sobre-marca);font-weight:700;">Completar</button>
+      <button onclick="faltanDatosLuego()" style="min-height:44px;background:var(--gris2);border:1px solid var(--gris3);border-radius:10px;padding:0 16px;color:var(--blanco);font-weight:700;">Después</button>
+    </div>
+    <div id="fd-form" style="display:none;">
+    ${campo('fd-nombre', 'Nombre', '', 'autocomplete="name" maxlength="120"')}
+    ${campo('fd-dir', 'Calle y número', '', 'autocomplete="street-address" maxlength="250"')}
+    ${campo('fd-cp', 'Código postal', '', 'inputmode="numeric" autocomplete="postal-code" maxlength="5" oninput="faltanDatosCP(this.value)"')}
+    ${campo('fd-col', 'Colonia', '', 'list="fd-colonias" maxlength="120"')}<datalist id="fd-colonias"></datalist>
+    <div id="fd-msg" role="alert" style="display:none;font-size:0.8rem;color:var(--rojo);margin-top:8px;"></div>
+    <div style="display:flex;gap:8px;margin-top:14px;">
+      <button id="fd-guardar" onclick="guardarFaltanDatos()" style="flex:1;min-height:44px;background:var(--amarillo);border:none;border-radius:10px;color:var(--sobre-marca);font-weight:700;">Guardar</button>
+      <button onclick="faltanDatosLuego()" style="min-height:44px;background:var(--gris2);border:1px solid var(--gris3);border-radius:10px;padding:0 16px;color:var(--blanco);font-weight:700;">Después</button>
+    </div></div></div>`;
+  // Los valores se ponen por propiedad, no dentro del HTML: vienen de la base.
+  const pon = (id, v) => { document.getElementById(id).value = v || ''; };
+  pon('fd-nombre', clienteActual.nombre); pon('fd-dir', clienteActual.direccion);
+  pon('fd-cp', clienteActual.cp); pon('fd-col', clienteActual.colonia);
+  if (clienteActual.cp) faltanDatosCP(clienteActual.cp);
+  caja.style.display = '';
+}
+// Cerrado de inicio: lo primero que ve quien vuelve es el catalogo, no un formulario.
+window.abrirFaltanDatos = function() {
+  document.getElementById('fd-abrir').style.display = 'none';
+  document.getElementById('fd-form').style.display = '';
+  const vacio = ['fd-nombre', 'fd-dir', 'fd-cp', 'fd-col'].map(i => document.getElementById(i)).find(e => !e.value);
+  if (vacio) vacio.focus();
+};
+window.faltanDatosLuego = function() { window._faltanDatosLuego = true; pintarFaltanDatos(); };
+window.faltanDatosCP = async function(cp) {
+  cp = String(cp || '').replace(/\D/g, '');
+  const lista = document.getElementById('fd-colonias');
+  if (!lista || cp.length !== 5) return;
+  try {
+    const d = await (await fetch(`https://api.zippopotam.us/MX/${cp}`)).json();
+    lista.innerHTML = '';
+    (d.places || []).forEach(p => { const o = document.createElement('option'); o.value = p['place name']; lista.appendChild(o); });
+  } catch (_e) { /* sin sugerencias se escribe a mano */ }
+};
+window.guardarFaltanDatos = async function() {
+  const v = id => (document.getElementById(id)?.value || '').trim();
+  const msg = document.getElementById('fd-msg'), btn = document.getElementById('fd-guardar');
+  const error = t => { msg.textContent = t; msg.style.display = ''; };
+  const datos = { nombre: v('fd-nombre'), direccion: v('fd-dir'), cp: v('fd-cp').replace(/\D/g, ''), colonia: v('fd-col') };
+  if (!datos.nombre || !datos.direccion || !datos.colonia) { error('Escribe tu nombre, calle y número, y colonia.'); return; }
+  if (datos.cp.length !== 5) { error('El código postal lleva 5 dígitos.'); return; }
+  btn.disabled = true; btn.textContent = 'Guardando…';
+  const r = await supabaseCall('POST', 'rpc/registrar_o_actualizar_cliente', { p_data: { telefono: telefonoVerif, ...datos } }).catch(() => null);
+  if (!r || !r.ok) { btn.disabled = false; btn.textContent = 'Guardar'; error('No se pudo guardar. Intenta de nuevo.'); return; }
+  Object.assign(clienteActual, datos);
+  const caja = document.getElementById('falta-datos'); caja.innerHTML = ''; caja.style.display = 'none';
+  mostrarToast('Listo, guardamos tus datos');
+};
+
+// ══════════════════════════════════
 // DATOS CLIENTE (background)
 // ══════════════════════════════════
 async function cargarDatosCliente() {
@@ -3590,6 +3667,7 @@ async function cargarDatosCliente() {
       gaSetUser(clienteActual.id);
       puntos        = rc.puntos || 0;
       const stats   = rc.stats;
+      pintarFaltanDatos();
 
       // MAP-003: el tipo se vuelve a derivar del dato FRESCO que acaba de traer el
       // servidor, no del que quedó en `cp_session` hace hasta 60 días. Sin esto,

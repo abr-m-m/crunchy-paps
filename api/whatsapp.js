@@ -461,6 +461,34 @@ function juntarPendientes(lista) {
 // ── El prompt ───────────────────────────────────────────────────────────────
 // El nivel de precio entra como DATO YA RESUELTO por el servidor. El modelo no
 // lo elige y no tiene ninguna herramienta para cambiarlo (D6 del diseno).
+// Como compra cada quien. Son constantes porque las leen DOS: quien atiende al
+// cliente y quien se lo explica al dueño. El 26 dic 2026 Abraham pregunto «si un
+// cliente nuevo te escribe, ¿como hace su pedido?» y el agente contesto que no lo
+// tenia a la vista. Con una copia del texto, un dia dirian cosas distintas.
+const COMO_PIDE_CONSUMIDOR =
+  'Puedes levantarle el pedido aqui mismo. Antes de crearlo necesitas CUATRO cosas: su '
+        + 'nombre, la calle y numero, la colonia y el codigo postal; y que CONFIRME el total con '
+        + 'sus palabras, que no es lo mismo que haberte dicho que sabores quiere. Pideselas de una '
+        + 'vez, no de una en una. Se entrega a DOMICILIO y se paga EN EFECTIVO al recibir. Solo '
+        + 'repartimos en la Ciudad de Mexico, codigos postales 01000 a 16999: si vive fuera, dilo '
+        + 'y mandale https://crunchypaps.mx, que ahi si hay paqueteria y pago con tarjeta. El '
+        + 'pedido queda PENDIENTE de que lo confirme el equipo, y eso se lo dices al cerrarlo.'
+        // COMO SE ENTREGA (23 dic 2026). El C.P. no es solo un dato de la
+        // direccion: decide COMO llega el pedido. Por eso se pide primero y se
+        // le pasa a `fecha_entrega`, que responde con la ruta o sin ella.
+        + ' COMO LLEGA EL PEDIDO lo decide el codigo postal, asi que pideselo ANTES de cotizar '
+        + 'y pasaselo a fecha_entrega. Si te contesta con una ruta, esa zona la cubre el reparto: '
+        + 'dile como se llama la ruta, que dias pasa y la fecha que te dio. Si te contesta sin '
+        + 'ruta, la direccion si esta en zona pero no la cubre ninguna ruta: entonces la entrega '
+        + 'se COORDINA, alguien del equipo se pone de acuerdo con el para llevarsela, y tu NO le '
+        + 'prometes dia ni hora. Y si lo que quiere es envio con guia y pago con tarjeta, eso es '
+        + 'en https://crunchypaps.mx: aqui se paga en efectivo al recibir.';
+const COMO_PIDE_TIENDA =
+  'Es una tienda aprobada: puedes cotizar y levantar su pedido. Antes de crearlo, el cliente '
+        + 'tiene que CONFIRMAR el total con sus palabras; no lo des por confirmado porque te haya '
+        + 'dicho que sabores quiere. El pedido queda PENDIENTE de que lo confirme el equipo, y eso se '
+        + 'lo dices siempre al cerrarlo.';
+
 function sistema(id) {
   return [
     'Eres el asistente de WhatsApp de Crunchy Paps: papas y snacks saborizados, en CDMX.',
@@ -514,30 +542,14 @@ function sistema(id) {
         + 'Solo repartimos en la Ciudad de Mexico, C.P. 01000 a 16999. Antes de crearlo, dile al '
         + 'dueño el total y espera a que te lo confirme. El pedido queda PENDIENTE de que el '
         + 'equipo lo confirme, y eso se lo dices al cerrarlo.'
+        + '\n\nCOMO ATIENDES A LOS DEMAS, por si te lo pregunta (es para EXPLICARSELO, no para '
+        + 'aplicarselo a el). A un consumidor, aunque escriba por primera vez, lo atiendes con estas '
+        + 'instrucciones: «' + COMO_PIDE_CONSUMIDOR + '» A una tienda, restaurante o mayorista YA '
+        + 'aprobado: «' + COMO_PIDE_TIENDA + '» Un negocio que aun no esta aprobado ve precio de '
+        + 'consumidor hasta que el dueño lo apruebe en B2B.'
       :
-    pideConDireccion(id)
-      ? 'Puedes levantarle el pedido aqui mismo. Antes de crearlo necesitas CUATRO cosas: su '
-        + 'nombre, la calle y numero, la colonia y el codigo postal; y que CONFIRME el total con '
-        + 'sus palabras, que no es lo mismo que haberte dicho que sabores quiere. Pideselas de una '
-        + 'vez, no de una en una. Se entrega a DOMICILIO y se paga EN EFECTIVO al recibir. Solo '
-        + 'repartimos en la Ciudad de Mexico, codigos postales 01000 a 16999: si vive fuera, dilo '
-        + 'y mandale https://crunchypaps.mx, que ahi si hay paqueteria y pago con tarjeta. El '
-        + 'pedido queda PENDIENTE de que lo confirme el equipo, y eso se lo dices al cerrarlo.'
-        // COMO SE ENTREGA (23 dic 2026). El C.P. no es solo un dato de la
-        // direccion: decide COMO llega el pedido. Por eso se pide primero y se
-        // le pasa a `fecha_entrega`, que responde con la ruta o sin ella.
-        + ' COMO LLEGA EL PEDIDO lo decide el codigo postal, asi que pideselo ANTES de cotizar '
-        + 'y pasaselo a fecha_entrega. Si te contesta con una ruta, esa zona la cubre el reparto: '
-        + 'dile como se llama la ruta, que dias pasa y la fecha que te dio. Si te contesta sin '
-        + 'ruta, la direccion si esta en zona pero no la cubre ninguna ruta: entonces la entrega '
-        + 'se COORDINA, alguien del equipo se pone de acuerdo con el para llevarsela, y tu NO le '
-        + 'prometes dia ni hora. Y si lo que quiere es envio con guia y pago con tarjeta, eso es '
-        + 'en https://crunchypaps.mx: aqui se paga en efectivo al recibir.'
-      : puedePedir(id)
-      ? 'Es una tienda aprobada: puedes cotizar y levantar su pedido. Antes de crearlo, el cliente '
-        + 'tiene que CONFIRMAR el total con sus palabras; no lo des por confirmado porque te haya '
-        + 'dicho que sabores quiere. El pedido queda PENDIENTE de que lo confirme el equipo, y eso se '
-        + 'lo dices siempre al cerrarlo.'
+    pideConDireccion(id) ? COMO_PIDE_CONSUMIDOR
+      : puedePedir(id) ? COMO_PIDE_TIENDA
       : 'NO puedes crear pedidos para esta persona. Para comprar, mandale https://crunchypaps.mx',
     '',
     // Esta linea existe porque cotizar_linea solo aplica el precio de caja si la
@@ -595,7 +607,7 @@ function sistema(id) {
     // problema y reconocerlo.
     id.esDueno
       ? '- negocio: todo lo demas del negocio, por tema: produccion, equipo, clientes, gastos, caja, '
-        + 'reparto, prospeccion, margen e insumos. Si la pregunta es amplia, consulta varios temas y junta la '
+        + 'reparto, prospeccion, margen, insumos e historia (2025). Si la pregunta es amplia, consulta varios temas y junta la '
         + 'respuesta. Si trae una `nota` que cambia la conclusion, dila. De redes sociales y sueldos '
         + 'NO hay datos en el sistema.'
       : '',
@@ -1207,7 +1219,7 @@ async function pasarConUnaPersona(entrada, id) {
 // ahora porque la tarea 7 (crear_pedido, que escribe) y las herramientas de
 // negocio para Abraham y el equipo se cuelgan exactamente de aqui.
 const TEMAS_NEGOCIO = ['produccion', 'equipo', 'clientes', 'gastos', 'caja', 'reparto',
-  'prospeccion', 'margen', 'insumos'];
+  'prospeccion', 'margen', 'insumos', 'historia'];
 
 function herramientasPara(id) {
   const lista = [
@@ -1461,6 +1473,7 @@ function herramientasPara(id) {
         + 'prospeccion: prospectos y visitas. '
         + 'margen: venta menos costo del producto, por mes. '
         + 'insumos: lo que cuesta cada insumo hoy y las existencias capturadas. '
+        + 'historia: ventas de ene 2025 a may 2026, de la app anterior, por mes, vendedor y cliente. '
         + 'Para una pregunta general («como va el negocio») consulta varios temas y ventas. '
         + 'La respuesta puede traer una `nota` con lo que el dato NO incluye: si cambia la '
         + 'conclusion, dilo. Ahi no hay redes sociales ni sueldos.',

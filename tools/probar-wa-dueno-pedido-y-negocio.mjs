@@ -111,7 +111,7 @@ try {
   ok(ajeno.data?.error === 'solo_dueno', `wa_negocio rechaza a quien no es dueño: ${ajeno.data?.error}`);
 
   console.log('\n5. El negocio, por tema');
-  const temas = ['produccion', 'equipo', 'clientes', 'gastos', 'caja', 'reparto', 'prospeccion', 'margen', 'insumos'];
+  const temas = ['produccion', 'equipo', 'clientes', 'gastos', 'caja', 'reparto', 'prospeccion', 'margen', 'insumos', 'historia'];
   const neg = await Promise.all(temas.map((tema) => correrHerramienta('negocio', { tema, desde: '2026-01-01', hasta: '2026-12-31' }, yo)));
   const N = {};
   temas.forEach((t, i) => { try { N[t] = JSON.parse(neg[i]); } catch { N[t] = null; } ok(N[t]?.ok === true, `${t}: ${neg[i].length} caracteres`); });
