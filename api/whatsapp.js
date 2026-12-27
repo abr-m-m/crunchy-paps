@@ -647,7 +647,8 @@ function sistema(id) {
         + 'una: si alguna no se pudo, di cual y por que. La lista completa enseñala agrupada por tema.'
       : '',
     id.esDueno
-      ? '- ventas: lo que vendio el NEGOCIO en un periodo, y cuando fue el ultimo dia con ventas. No la confundas con mis_pedidos, que solo ve los de quien escribe.'
+      ? '- ventas: lo que vendio el NEGOCIO en un periodo, y cuando fue el ultimo dia con ventas. No la confundas con mis_pedidos, que solo ve los de quien escribe. '
+        + 'No digas que un mes fue flojo o que no hubo ventas sin haberlo visto: el mes a mes esta en `negocio`, tema productos.'
       : '',
     id.esDueno
       ? '- registrar_hueco: cuando te pregunte algo del negocio y NO tengas herramienta para '
@@ -1254,7 +1255,7 @@ async function pasarConUnaPersona(entrada, id) {
 // ahora porque la tarea 7 (crear_pedido, que escribe) y las herramientas de
 // negocio para Abraham y el equipo se cuelgan exactamente de aqui.
 const TEMAS_NEGOCIO = ['produccion', 'equipo', 'clientes', 'gastos', 'caja', 'reparto',
-  'prospeccion', 'margen', 'insumos', 'historia'];
+  'prospeccion', 'margen', 'insumos', 'historia', 'productos'];
 
 // ── La lista de cuentas de Instagram (27 dic 2026) ──────────────────────────
 const TEMAS_REDES = ['cdmx', 'comida', 'humor', 'deporte', 'autos', 'dinero', 'oficio', 'grande', 'local'];
@@ -1559,7 +1560,9 @@ function herramientasPara(id) {
         + 'prospeccion: prospectos y visitas. '
         + 'margen: venta menos costo del producto, por mes. '
         + 'insumos: lo que cuesta cada insumo hoy y las existencias capturadas. '
-        + 'historia: el detalle de la app anterior (ene 2025 a may 2026) por mes, vendedor y cliente. '
+        + 'productos: QUE se vendio (sabor, presentacion, kg y piezas) y las ventas MES A MES desde ene 2025 hasta hoy. '
+        + 'Es la de un recuento historico o de comparar meses; ahi manda las fechas vacias y trae todo. '
+        + 'historia: el detalle de la app anterior (ene 2025 a may 2026) por vendedor y cliente. '
         + 'Esas ventas YA estan dentro de la herramienta `ventas`: no las sumes otra vez. '
         + 'Para una pregunta general («como va el negocio») consulta varios temas y ventas. '
         + 'La respuesta puede traer una `nota` con lo que el dato NO incluye: si cambia la '
@@ -1944,7 +1947,7 @@ async function correrHerramienta(nombre, entrada, id) {
   }
 
   if (nombre === 'registrar_hueco') {
-    const r = await supa('rpc/wa_registrar_hueco', 'POST', {
+    const r = await transporte('rpc/wa_registrar_hueco', 'POST', {
       p_data: {
         agente: 'whatsapp', telefono: id.telefono, quien: id.nombre,
         pregunta: String((entrada && entrada.pregunta) || '').slice(0, 500),
@@ -2043,6 +2046,30 @@ async function correrHerramienta(nombre, entrada, id) {
 // poder calcular el gasto de verdad. Tambien deja registrar que herramientas se
 // usaron, que es lo que se guarda en `wa_mensajes.herramientas`.
 
+// EL HUECO QUE NO SE APUNTO (27 dic 2026). El prompt le pide apuntar lo que no puede contestar y en cuatro casos no
+// lo hizo; el ultimo hasta ofrecio «te puedo apuntar la consulta». Una instruccion no es una garantia (regla 9): si
+// el agente le dice al dueño que le falta una herramienta y no la apunto, lo apunta el servidor.
+function loQueDijoQueFalta(texto) {
+  return String(texto || '').split(/(?<=[.!?])\s+|\n+/).map((f) => f.trim()).find((f) =>
+    (/\bherramientas?\b/i.test(f) && /\b(no|sin|ninguna|falta|faltan)\b/i.test(f))
+    || /\bno (l[oa]s? |te l[oa]s? )?(puedo|alcanzo a) .{0,60}desde aqu[ií]/i.test(f)) || null;
+}
+async function apuntarSiFalta(id, pregunta, dicho, usadas, hilo) {
+  if (!(id && id.esDueno) || usadas.includes('registrar_hueco')) return dicho;
+  const falta = loQueDijoQueFalta(dicho);
+  if (!falta) return dicho;
+  // «Sí» a secas no dice que queria: se guarda con lo que el agente le habia dicho antes.
+  const previo = (hilo || []).filter((m) => m.role === 'assistant' && typeof m.content === 'string').pop();
+  const q = String(pregunta || '').trim();
+  const completa = q.length < 25 && previo ? `${q} (respondia a: ${previo.content.slice(-200)})` : q;
+  try {
+    const r = await correrHerramienta('registrar_hueco', { pregunta: completa, queFalta: falta }, id);
+    if (!/^Apuntado/.test(r)) return dicho;
+  } catch (e) { console.error('wa: no se apunto el hueco', e && e.message); return dicho; }
+  usadas.push('registrar_hueco:servidor');
+  return `${dicho}\n\nYa quedó apuntado como pendiente por construir.`;
+}
+
 // `imagen` va solo en la PRIMERA vuelta y NO se guarda en el hilo: una foto en
 // base64 son cientos de miles de caracteres, y el hilo se manda entero en cada
 // mensaje. Lo que se recuerda de un ticket es lo que el agente dijo de el.
@@ -2090,7 +2117,7 @@ async function responder(id, texto, hilo, imagen) {
     if (r.stop_reason !== 'tool_use') {
       const dicho = r.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
       return {
-        texto: dicho || 'Perdon, no te entendi. Me lo puedes decir de otra forma?',
+        texto: (await apuntarSiFalta(id, texto, dicho, usadas, hilo)) || 'Perdon, no te entendi. Me lo puedes decir de otra forma?',
         entrada, salida, cacheLeido, cacheEscrito, usadas, negada: false,
       };
     }
@@ -2515,5 +2542,6 @@ module.exports.cotizarLineas = cotizarLineas;
 module.exports.detalleParaPedido = detalleParaPedido;
 module.exports.crearPedidoConfirmado = crearPedidoConfirmado;
 module.exports.correrHerramienta = correrHerramienta;
+module.exports.apuntarSiFalta = apuntarSiFalta;
 module.exports.usarTransporteDePrueba = usarTransporteDePrueba;
 module.exports.entraAlAgente = entraAlAgente;
