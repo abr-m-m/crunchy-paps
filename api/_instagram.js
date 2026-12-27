@@ -151,14 +151,20 @@ async function ajena(usuario, p, ahora) {
       + (incompleta ? ' Solo se leyeron sus 50 publicaciones mas recientes: el conteo es un minimo.' : '') };
 }
 
+/** De «@tal», «tal» o el enlace del perfil, el usuario. El enlace de UN video no dice de quien es: null. */
+function usuarioDe(texto) {
+  const u = String(texto || '').trim().toLowerCase()
+    .replace(/^(https?:\/\/)?((www|m)\.)?instagram\.com\//, '').replace(/^@/, '').replace(/[/?#].*$/, '');
+  return /^[a-z0-9._]{1,30}$/.test(u) && !['p', 'reel', 'reels', 'tv', 'stories', 'explore', 'share', 'www.instagram.com', 'instagram.com'].includes(u) ? u : null;
+}
+
 /** Devuelve SIEMPRE un objeto; el fallo va en `error` con lo que hay que decir. */
 async function leerRedes(entrada, ahora = Date.now()) {
   const e = entrada || {};
   if (!conectado()) return { ok: false, error: 'Instagram no esta conectado en este servidor.' };
-  const usuario = String(e.cuenta || '').trim().toLowerCase()
-    .replace(/^https?:\/\/(www\.)?instagram\.com\//, '').replace(/^@/, '').replace(/[/?].*$/, '');
   // El usuario entra dentro de una expresion de campos de Meta: lista blanca.
-  if (usuario && !/^[a-z0-9._]{1,30}$/.test(usuario)) return { ok: false, error: 'Ese usuario de Instagram no es valido. Pidele el @ exacto.' };
+  const usuario = String(e.cuenta || '').trim() ? usuarioDe(e.cuenta) : '';
+  if (usuario === null) return { ok: false, error: 'Ese usuario de Instagram no es valido. Pidele el @ exacto.' };
   const p = periodo(e.desde, e.hasta, ahora);
   try {
     return usuario && usuario !== 'crunchy.papsmx' ? await ajena(usuario, p, ahora) : await propia(p, ahora);
@@ -193,4 +199,4 @@ async function loPropio(ahora = Date.now()) {
   return { publicaciones: ms.length, mejores: mejores(ms, 8).map(({ enlace, ...x }) => x), ultima: ultima(ms, ahora) };
 }
 
-module.exports = { leerRedes, conectado, periodo, tramos, usarFetchDePrueba, leerCuenta, loPropio, esLimite, noSeLee };
+module.exports = { leerRedes, usuarioDe, conectado, periodo, tramos, usarFetchDePrueba, leerCuenta, loPropio, esLimite, noSeLee };

@@ -218,7 +218,7 @@ async function armarSemana(lunes, ahora) {
   const hace = (d) => new Date(ahora - d * 86400000).toISOString();
   const campos = 'select=usuario,id_medio,publicado_en,vistas,texto,enlace,razon,sospecha_pago,leido_en';
   const [cuentas, altas, recientes, productos, pasadas, propias] = await Promise.all([
-    pedir('ig_cuentas?select=usuario,grupo'),
+    pedir('ig_cuentas?select=usuario,grupo,activa'),
     pedir(`ig_medios?${campos}&leido_en=gte.${hace(10)}&publicado_en=gte.${hace(30)}&razon=gte.3&order=razon.desc&limit=500`),
     pedir(`ig_medios?${campos}&leido_en=gte.${hace(10)}&publicado_en=gte.${hace(9)}&razon=gte.1&order=vistas.desc&limit=500`),
     pedir('productos?select=sabor&activo=is.true'),
@@ -226,7 +226,9 @@ async function armarSemana(lunes, ahora) {
     instagram.loPropio(ahora),
   ]);
   const grupo = Object.fromEntries(cuentas.map((c) => [c.usuario, c.grupo]));
-  const mat = semana.material([...altas, ...recientes].map((f) => ({ ...f, grupo: grupo[f.usuario] })), ahora);
+  // Una cuenta que el dueño quito deja de contar desde ya, aunque se haya leido esta semana.
+  const vivas = new Set(cuentas.filter((c) => c.activa).map((c) => c.usuario));
+  const mat = semana.material([...altas, ...recientes].filter((f) => vivas.has(f.usuario)).map((f) => ({ ...f, grupo: grupo[f.usuario] })), ahora);
   // Con tres referencias saldria una semana inventada con cara de investigada. Mejor ninguna.
   if (mat.length < 8) throw new Error(`solo hay ${mat.length} referencias recientes: falta barrido`);
   const d = { hoy: semana.diaCDMX(ahora), lunes, material: mat, propias, pasadas,
