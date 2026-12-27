@@ -19,7 +19,7 @@
 // ============================================================================
 const { createHmac, timingSafeEqual } = require('crypto');
 const instagram = require('./_instagram.js');
-const { analizarCuenta } = require('./ig-radar.js');
+const { analizarCuenta } = require('./_calculo.js');
 
 const WA_VERIFY = process.env.WA_VERIFY_TOKEN;
 const WA_SECRET = process.env.WA_APP_SECRET;

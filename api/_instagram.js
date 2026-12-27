@@ -193,10 +193,20 @@ async function leerCuenta(usuario) {
     comentarios: n(m.comments_count), texto: String(m.caption || '').slice(0, 600), enlace: m.permalink }));
 }
 
+/** Las direcciones de portada y video de lo reciente de una cuenta. Caducan: se piden al momento de verlas. */
+async function leerImagenes(usuario) {
+  if (!/^[a-z0-9._]{1,30}$/.test(usuario)) throw new Error('usuario no valido');
+  const j = await graph(process.env.IG_USER_ID, {
+    fields: `business_discovery.username(${usuario}){media.limit(50){id,media_type,thumbnail_url,media_url}}` });
+  return ((j.business_discovery.media && j.business_discovery.media.data) || []).map((m) => ({ id: m.id,
+    portada: m.thumbnail_url || (m.media_type === 'VIDEO' ? null : m.media_url) || null,
+    video: (m.media_type === 'VIDEO' && m.media_url) || null }));
+}
+
 /** Lo que le ha funcionado a la cuenta propia, sin limite de fecha: publica poco y su mejor reel es viejo. */
 async function loPropio(ahora = Date.now()) {
   const ms = await publicaciones('2023-01-01');
   return { publicaciones: ms.length, mejores: mejores(ms, 8).map(({ enlace, ...x }) => x), ultima: ultima(ms, ahora) };
 }
 
-module.exports = { leerRedes, usuarioDe, conectado, periodo, tramos, usarFetchDePrueba, leerCuenta, loPropio, esLimite, noSeLee };
+module.exports = { leerRedes, usuarioDe, conectado, periodo, tramos, usarFetchDePrueba, leerCuenta, leerImagenes, loPropio, esLimite, noSeLee };

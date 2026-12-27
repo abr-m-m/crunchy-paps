@@ -12,57 +12,8 @@
 // ============================================================================
 const instagram = require('./_instagram.js');
 const semana = require('./_semana.js');
-
-// ── Los umbrales ────────────────────────────────────────────────────────────
-// Un reel destaca si tiene 3 veces la mediana de SU PROPIA cuenta.
-const UMBRAL_RAZON = 3;
-// Y se sospecha pagado si ademas su interaccion cae por debajo del 35 % de lo normal de esa cuenta.
-//
-// Nacieron a ojo en 2.5 y 0.5. Se ajustaron el 26 dic 2026 con 1,366 videos de 45 cuentas reales: a 3 veces
-// quedan 183 en 150 dias. La sospecha sigue siendo sospecha: Meta no dice que se pago.
-const UMBRAL_TASA = 0.35;
-
-// ── El calculo ──────────────────────────────────────────────────────────────
-function mediana(nums) {
-  if (!Array.isArray(nums) || nums.length === 0) return 0;
-  const v = nums.filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
-  if (v.length === 0) return 0;
-  const m = Math.floor(v.length / 2);
-  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
-}
-
-// Mediana y no media, a proposito: a la media la arrastra hacia arriba el propio
-// pico que queremos detectar, y entonces el hallazgo se ve mas chico de lo que
-// es. Con los 8 reels de @crunchy.papsmx, el del anaquel sale en 3.200x contra
-// la mediana (479) y en 2.557x contra la media (599.5), raspando el umbral.
-// Es D5 del diseno, y la prueba lo cubre con esos numeros.
-function analizarCuenta(medios, umbrales) {
-  const U = Object.assign({ razon: UMBRAL_RAZON, tasa: UMBRAL_TASA }, umbrales || {});
-  const lista = Array.isArray(medios) ? medios : [];
-
-  const medianaVistas = mediana(lista.map((m) => Number(m && m.vistas) || 0));
-
-  const medianaTasa = mediana(
-    lista
-      .filter((m) => (Number(m && m.vistas) || 0) > 0 && m.meGusta != null)
-      .map((m) => (Number(m.meGusta) || 0) / (Number(m.vistas) || 1))
-  );
-
-  const salida = lista.map((m) => {
-    const v = Number(m && m.vistas) || 0;
-    const g = Number(m && m.meGusta) || 0;
-    const razon = medianaVistas > 0 ? v / medianaVistas : 0;
-    const tasa  = v > 0 ? g / v : 0;
-    const destaca = razon >= U.razon;
-    // Sin pico no hay sospecha: una cuenta con poca interaccion en TODO no es
-    // una cuenta que compra vistas, es una cuenta con poca interaccion.
-    // «Me gusta» escondidos = no se sabe, y con eso no se acusa a nadie.
-    const sospechaPago = destaca && m.meGusta != null && medianaTasa > 0 && tasa < U.tasa * medianaTasa;
-    return Object.assign({}, m, { vistas: v, meGusta: m && m.meGusta != null ? g : null, razon, tasa, destaca, sospechaPago });
-  });
-
-  return { medianaVistas, medianaTasa, medios: salida };
-}
+const { mediana, analizarCuenta, UMBRAL_RAZON, UMBRAL_TASA } = require('./_calculo.js');
+const { ver, decodifica } = require('./_ver.js');
 
 // ── El modelo ───────────────────────────────────────────────────────────────
 // UNA llamada a la semana: lee lo que revento y escribe las siete propuestas. El «desmontaje»
@@ -80,22 +31,27 @@ function anthropic() {
   }
   return _anthropic;
 }
-async function llamarReal(texto, esquema) {
+async function llamarReal(contenido, esquema) {
   return anthropic().beta.messages.create({
     model: MODELO, max_tokens: MAX_SALIDA,
-    messages: [{ role: 'user', content: texto }],
+    messages: [{ role: 'user', content: contenido }],
     betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: esquema } },
-  }, { timeout: 125000, maxRetries: 0 });
+  }, { timeout: INTENTO, maxRetries: 0 });
 }
 let llamar = llamarReal;
 
+// Lo que tarda un intento, a lo mas. Con menos que esto por delante no se empieza el segundo: Vercel corta a los 300 s.
+const INTENTO = 125000;
+
 /** Dos intentos como mucho: al segundo se le dice que estuvo mal en el primero. */
-async function proponer(d) {
+async function proponer(d, { imagenes = [], hasta = Infinity } = {}) {
   const uso = { modelo: MODELO, entrada: 0, salida: 0, cacheLeido: 0, cacheEscrito: 0 };
   let queja = '';
   for (let i = 0; i < 2; i++) {
-    const r = await llamar(semana.encargo(d) + queja, semana.esquema(d));
+    if (i && Date.now() + INTENTO > hasta) throw new Error('el modelo fallo el primer intento y no quedaba tiempo para otro');
+    const texto = semana.encargo(d) + queja;
+    const r = await llamar(imagenes.length ? [...imagenes, { type: 'text', text: texto }] : texto, semana.esquema(d));
     const u = r.usage || {};
     uso.entrada += u.input_tokens || 0; uso.salida += u.output_tokens || 0;
     uso.cacheLeido += u.cache_read_input_tokens || 0; uso.cacheEscrito += u.cache_creation_input_tokens || 0;
@@ -214,7 +170,7 @@ async function barrer(ahora) {
   return out;
 }
 
-async function armarSemana(lunes, ahora) {
+async function armarSemana(lunes, ahora, hasta = Infinity) {
   const hace = (d) => new Date(ahora - d * 86400000).toISOString();
   const campos = 'select=usuario,id_medio,publicado_en,vistas,texto,enlace,razon,sospecha_pago,leido_en';
   const [cuentas, altas, recientes, productos, pasadas, propias] = await Promise.all([
@@ -233,13 +189,16 @@ async function armarSemana(lunes, ahora) {
   if (mat.length < 8) throw new Error(`solo hay ${mat.length} referencias recientes: falta barrido`);
   const d = { hoy: semana.diaCDMX(ahora), lunes, material: mat, propias, pasadas,
     sabores: [...new Set(productos.map((p) => p.sabor).filter(Boolean))].sort() };
-  const r = await proponer(d);
+  // Ver las referencias es un extra: si falla, la semana sale con el texto y las cifras, como antes.
+  let vio = { imagenes: [], portadas: 0, tomas: 0 };
+  try { vio = await ver(mat); } catch (e) { console.error('radar: no se vieron las referencias:', e.message); }
+  const r = await proponer(d, { imagenes: vio.imagenes, hasta });
   const g = await pedir('rpc/ig_semana_guardar', 'POST', { p_data: { lunes, desde: semana.diaCDMX(ahora - 30 * 86400000),
     lectura: r.lectura, propuestas: r.propuestas, uso: r.uso, tokens: r.uso.entrada + r.uso.salida,
     destacados: mat.filter((m) => m.ref[0] === 'R').map((m) => ({ usuario: m.cuenta, grupo: m.sector, razon: m.veces_lo_suyo,
       vistas: m.vistas, texto: m.texto, enlace: m.enlace })) } });
   if (!g || g.ok !== true) throw new Error('no se guardo la semana: ' + (g && g.error));
-  return { ...r, referencias: mat.length, costoUsd: g.costoUsd };
+  return { ...r, referencias: mat.length, portadas: vio.portadas, tomas: vio.tomas, costoUsd: g.costoUsd };
 }
 
 // ── El endpoint ─────────────────────────────────────────────────────────────
@@ -264,7 +223,7 @@ module.exports = async (req, res) => {
     // Un barrido que falla no deja sin semana: se propone con lo leido los dias anteriores.
     try { barrido = await barrer(ahora); } catch (e) { error = 'barrido: ' + e.message; console.error('radar:', error); }
     if (falta) {
-      propuesta = await armarSemana(lunes, ahora);
+      propuesta = await armarSemana(lunes, ahora, t0 + 290000);
       const texto = textoAviso(lunes, propuesta.propuestas);
       for (const t of (Array.isArray(fila.avisar_a) ? fila.avisar_a.filter(Boolean) : [])) if (await enviarWA(t, texto)) avisado = true;
     }
@@ -273,7 +232,8 @@ module.exports = async (req, res) => {
     console.error('radar:', error);
   }
   const u = propuesta && propuesta.uso;
-  const hallazgos = { barrido, lunes: propuesta ? lunes : null, referencias: propuesta ? propuesta.referencias : null };
+  const hallazgos = { barrido, decodificador: await decodifica(), lunes: propuesta ? lunes : null, referencias: propuesta ? propuesta.referencias : null,
+    portadas: propuesta ? propuesta.portadas : null, tomas: propuesta ? propuesta.tomas : null };
   const reg = await supa('rpc/agente_registrar_corrida', 'POST', { p_data: { agente: 'radar', duracion_ms: Date.now() - t0, ok: !error,
     cuantos: propuesta ? propuesta.propuestas.length : 0, hallazgos, aviso_enviado: avisado,
     tokens: u ? u.entrada + u.salida : null, costo_usd: propuesta ? propuesta.costoUsd : null, error } });
