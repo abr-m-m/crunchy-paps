@@ -2205,6 +2205,43 @@ module.exports = async (req, res) => {
   // acusa recibo, Meta reintenta, y el reintento cuesta lo mismo que un mensaje.
   if (!msg) return res.status(200).json({ ok: true });
 
+  // EL MISMO MENSAJE LLEGA DOS VECES (27 dic 2026). Si a los ~20 s Meta no recibe el 200, lo manda
+  // otra vez, y el agente tarda mas que eso cuando consulta algo: Abraham recibio dos veces la misma
+  // respuesta. El id del mensaje es lo unico que distingue un reintento de alguien que repite.
+  const turnoDe = await verSiEsNuevo(msg.id);
+  if (turnoDe === 'atendido') return res.status(200).json({ ok: true, repetido: true });
+  // 503 y no 200 mientras el primero sigue pensando: si aquel se muere a medias, Meta lo vuelve a
+  // mandar y se contesta. Con un 200 ese mensaje se perderia sin que nadie lo supiera.
+  if (turnoDe === 'en_curso') return res.status(503).json({ ok: false, enCurso: true });
+
+  let salio;
+  try {
+    salio = await atender(msg);
+  } catch (e) {
+    await supa('rpc/wa_mensaje_cerrar', 'POST', { p_id: msg.id, p_atendido: false }).catch(() => null);
+    throw e;
+  }
+  // ANTES de responder: despues del 200 Vercel puede congelar la funcion.
+  await supa('rpc/wa_mensaje_cerrar', 'POST', { p_id: msg.id, p_atendido: true })
+    .catch((e) => console.error('wa: no se cerro el mensaje', e && e.message));
+  return res.status(200).json(salio);
+};
+
+/** 'nuevo' | 'en_curso' | 'atendido'. Si la base no contesta se atiende: mejor doble que mudo. */
+async function verSiEsNuevo(idMensaje) {
+  if (!idMensaje) return 'nuevo';
+  try {
+    const r = await supa('rpc/wa_mensaje_abrir', 'POST', { p_id: idMensaje });
+    if (r.ok && ['nuevo', 'en_curso', 'atendido'].includes(r.data)) return r.data;
+    console.error('wa: wa_mensaje_abrir no contesto', r.status);
+  } catch (e) {
+    console.error('wa: wa_mensaje_abrir lanzo', e && e.message);
+  }
+  return 'nuevo';
+}
+
+/** Un mensaje, de principio a fin. Devuelve el cuerpo del 200; quien responde a Meta es el de arriba. */
+async function atender(msg) {
   // Una foto llega SIN texto, y el bucle de turnos se corta cuando no hay nada
   // que contestar. Se encola el pie de foto -o una marca- para que siga su
   // curso, y de paso queda en `wa_mensajes` que entro una foto y no un vacio.
@@ -2223,7 +2260,7 @@ module.exports = async (req, res) => {
   if (AJ.activo === false) {
     console.warn('wa: agente apagado por ajustes');
     await enviarWA(msg.telefono, AJ.mensaje_apagado);
-    return res.status(200).json({ ok: true, apagado: true });
+    return { ok: true, apagado: true };
   }
 
   const tope = await registrarEntrante(msg.telefono, msg.texto);
@@ -2231,7 +2268,7 @@ module.exports = async (req, res) => {
     // Se calla. No se le contesta "te pasaste del limite" porque esa respuesta
     // tambien cuesta, y quien esta dando lata seguiria escribiendo.
     console.warn('wa: tope alcanzado', { motivo: tope.motivo, cuenta: tope.cuenta });
-    return res.status(200).json({ ok: true, tope: tope.motivo });
+    return { ok: true, tope: tope.motivo };
   }
 
   // Identidad: el `from` del webhook ya prueba posesion del numero, asi que el
@@ -2240,7 +2277,7 @@ module.exports = async (req, res) => {
   if (!ident || ident.ok !== true) {
     console.error('wa: wa_identidad no contesto', JSON.stringify(ident).slice(0, 200));
     await enviarWA(msg.telefono, 'Ahorita no puedo consultar tus datos. Intenta en un momento.');
-    return res.status(200).json({ ok: true });
+    return { ok: true };
   }
   const id = { ...ident, telefono: msg.telefono, idMensaje: msg.id };
 
@@ -2253,7 +2290,7 @@ module.exports = async (req, res) => {
     if (bajada && bajada.grande) {
       await enviarWA(msg.telefono,
         'Esa foto pesa demasiado para que la lea. Mandamela mas chica, o escribeme el monto.');
-      return res.status(200).json({ ok: true, fotoGrande: true });
+      return { ok: true, fotoGrande: true };
     }
     if (bajada) {
       imagen = bajada;
@@ -2311,7 +2348,7 @@ module.exports = async (req, res) => {
   const { hilo, bloqueado, calladoHasta } = await leerHilo(msg.telefono);
   if (bloqueado) {
     console.warn('wa: conversacion bloqueada', msg.telefono);
-    return res.status(200).json({ ok: true, bloqueado: true });
+    return { ok: true, bloqueado: true };
   }
 
   // Ya se paso con una persona: el agente no se mete. Va DESPUES de
@@ -2331,7 +2368,7 @@ module.exports = async (req, res) => {
   if (sigueCallado(calladoHasta)) {
     console.warn('wa: conversacion callada hasta', calladoHasta);
     await acusarSilencio(msg.telefono, calladoHasta);
-    return res.status(200).json({ ok: true, callado: true });
+    return { ok: true, callado: true };
   }
 
   // De momento solo texto. Un audio o una foto no se ignoran —hay alguien del
@@ -2342,7 +2379,7 @@ module.exports = async (req, res) => {
       : 'Por aqui solo leo mensajes de texto. Me lo escribes?';
     await enviarWA(msg.telefono, aviso);
     await registrarSaliente(msg.telefono, aviso, null, 0);
-    return res.status(200).json({ ok: true });
+    return { ok: true };
   }
 
   // ── EL TURNO ──────────────────────────────────────────────────────────────
@@ -2359,7 +2396,7 @@ module.exports = async (req, res) => {
   });
   if (!turno.ok || !turno.data || turno.data.tomado !== true) {
     console.log('wa: encolado, otro tiene el turno', msg.telefono);
-    return res.status(200).json({ ok: true, encolado: true });
+    return { ok: true, encolado: true };
   }
 
   let hiloVivo = hilo;
@@ -2391,7 +2428,7 @@ module.exports = async (req, res) => {
       } catch (e) {
         console.error('wa: el modelo fallo', e && e.message);
         await enviarWA(msg.telefono, 'Se me complico el sistema. Lo paso con el equipo y te escriben.');
-        return res.status(200).json({ ok: true, error: 'modelo' });
+        return { ok: true, error: 'modelo' };
       }
 
   // El resultado del envio se GUARDA. Antes la fila `sale` se escribia pasara
@@ -2434,9 +2471,8 @@ module.exports = async (req, res) => {
     await supa('rpc/wa_soltar_turno', 'POST', { p_telefono: msg.telefono });
   }
 
-  // Meta reintenta si no recibe un 200 rapido, y un reintento es otro mensaje.
-  return res.status(200).json({ ok: true, vueltas });
-};
+  return { ok: true, vueltas };
+}
 
 module.exports.firmaValida = firmaValida;
 module.exports.leerCrudo = leerCrudo;
