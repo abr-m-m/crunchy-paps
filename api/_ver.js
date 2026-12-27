@@ -9,7 +9,7 @@
 // ============================================================================
 const instagram = require('./_instagram.js');
 
-const CUENTAS = 20;            // consultas a Meta: el limite es de la app entera, la misma de WhatsApp
+const CUENTAS = 20;            // consultas a Meta: el limite por hora es de toda la app
 const VIDEOS = 8;
 const PRESUPUESTO = 45000;     // ms para todo esto; despues falta que el modelo escriba
 const MOMENTOS = [0.3, 1.5, 3, 6, 10, 15];
@@ -109,7 +109,7 @@ async function ver(material) {
   const urls = {}, crudas = {}, vistas = {};
   let cortado = false;
   await enTandas([...new Set(material.map((m) => m.cuenta))].slice(0, CUENTAS), 4, async (cuenta) => {
-    if (cortado || queda() < 25000) return;
+    if (cortado || instagram.hayQueFrenar() || queda() < 25000) return;
     try { for (const x of await instagram.leerImagenes(cuenta)) urls[x.id] = x; }
     catch (e) {
       if (instagram.esLimite(e) || e.codigo === 190) cortado = true;

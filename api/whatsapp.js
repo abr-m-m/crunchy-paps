@@ -1260,7 +1260,7 @@ const TEMAS_NEGOCIO = ['produccion', 'equipo', 'clientes', 'gastos', 'caja', 're
 const TEMAS_REDES = ['cdmx', 'comida', 'humor', 'deporte', 'autos', 'dinero', 'oficio', 'grande', 'local'];
 const PORQUE_NO = {
   es_la_propia: 'es la cuenta del negocio: esa ya se lee aparte',
-  lista_llena: 'la lista ya tiene 70, que es lo que alcanza a leerse; hay que quitar una antes',
+  lista_llena: 'la lista ya tiene 70, que es el tope; hay que quitar una antes',
   no_esta: 'no esta en la lista',
 };
 

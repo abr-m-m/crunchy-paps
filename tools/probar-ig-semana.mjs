@@ -125,10 +125,10 @@ try {
   modo = (n) => (n === 2 ? { code: 100, error_subcode: 2207013, message: 'Invalid user id' } : n === 3 ? 'red' : null);
   const b1 = await callado(() => R.barrer(Date.now())), vuelta1 = [...visto];
   const est = Object.fromEntries((await sql(`select usuario, estado, revisada_en is not null r from ig_cuentas`)).map((x) => [x.usuario, x]));
-  ok(vuelta1.length === 7 && !vuelta1.includes('crunchy.papsmx') && b1.leidas === 5, `siete cuentas y ni una mas: ${b1.leidas} leidas, ${b1.fallidas.length} con tropiezo`);
+  ok(vuelta1.length === 15 && !vuelta1.includes('crunchy.papsmx') && b1.leidas === 13, `quince cuentas y ni una mas: ${b1.leidas} leidas, ${b1.fallidas.length} con tropiezo`);
   ok(est[vuelta1[1]].estado === 'no_es_negocio' && est[vuelta1[2]].estado !== 'no_es_negocio', 'la que Meta no deja leer se aparta; la que fallo por red, no');
   const [g] = await sql(`select count(*)::int n, count(*) filter (where razon >= 3)::int alto, count(*) filter (where me_gusta is null)::int sin from ig_medios where id_medio like 'PRUEBA-%'`);
-  ok(g.n === 30 && g.alto === 5 && g.sin === 5, `30 lecturas guardadas, 5 disparadas; los «me gusta» escondidos quedan en null (${JSON.stringify(g)})`);
+  ok(g.n === 78 && g.alto === 13 && g.sin === 13, `78 lecturas guardadas, 13 disparadas; los «me gusta» escondidos quedan en null (${JSON.stringify(g)})`);
   visto = []; modo = (n) => (n === 2 ? { code: 4, message: 'Application request limit reached' } : null);
   const b2 = await callado(() => R.barrer(Date.now()));
   ok(b2.cortado && visto.length === 2 && !visto.some((x) => vuelta1.includes(x)), 'el dia siguiente sigue con otras, y si Meta corta, para en seco');

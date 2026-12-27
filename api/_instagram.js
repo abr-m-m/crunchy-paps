@@ -30,11 +30,27 @@ class ErrorIG extends Error {
   constructor(e, status) { super(String((e && e.message) || `HTTP ${status}`)); this.codigo = e && e.code; this.sub = e && e.error_subcode; }
 }
 
+// EL FRENO (27 dic 2026). Meta dice en cada lectura de una cuenta ajena que tanto del limite por hora va usado, en
+// llamadas y en tiempo: manda el mayor. Al 60 % paran las lecturas automaticas y lo que queda es para lo que
+// pregunte el dueño, que no se frena. Una medida de hace rato no cuenta: el limite es de la ultima hora.
+const FRENO = 60;
+let medida = null;
+function medir(r) {
+  try {
+    const u = JSON.parse(r.headers.get('x-app-usage'));
+    const pct = Math.max(...['call_count', 'total_time', 'total_cputime'].map((k) => Number(u[k]) || 0));
+    medida = { pct, en: Date.now() };
+  } catch { /* no todas las respuestas lo traen */ }
+}
+const usoDeMeta = () => (medida && Date.now() - medida.en < 300000 ? medida.pct : null);
+const hayQueFrenar = () => (usoDeMeta() || 0) >= FRENO;
+
 // El token va en la CABECERA, nunca en la URL: una URL acaba en los registros.
 async function graph(ruta, params) {
   const u = new URL(`https://graph.facebook.com/${process.env.IG_GRAPH_VERSION || 'v25.0'}/${ruta}`);
   for (const [k, v] of Object.entries(params || {})) u.searchParams.set(k, v);
   const r = await pedirHTTP(u, { headers: { Authorization: `Bearer ${process.env.IG_TOKEN}` }, signal: AbortSignal.timeout(9000) });
+  medir(r);
   const j = await r.json().catch(() => null);
   if (!r.ok || !j || j.error) throw new ErrorIG(j && j.error, r.status);
   return j;
@@ -209,4 +225,4 @@ async function loPropio(ahora = Date.now()) {
   return { publicaciones: ms.length, mejores: mejores(ms, 8).map(({ enlace, ...x }) => x), ultima: ultima(ms, ahora) };
 }
 
-module.exports = { leerRedes, usuarioDe, conectado, periodo, tramos, usarFetchDePrueba, leerCuenta, leerImagenes, loPropio, esLimite, noSeLee };
+module.exports = { leerRedes, usuarioDe, conectado, periodo, tramos, usarFetchDePrueba, leerCuenta, leerImagenes, loPropio, esLimite, noSeLee, usoDeMeta, hayQueFrenar };

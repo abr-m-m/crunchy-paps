@@ -80,4 +80,26 @@ await R.proponer(D(mat), { imagenes: v.imagenes });
 ok(Array.isArray(recibio) && recibio.length === 7 && recibio.at(-1).type === 'text', 'las imagenes van antes y el encargo al final');
 let veces = 0; R.usarDePrueba({ modelo: async () => { veces++; return { stop_reason: 'max_tokens', content: [], usage: {} }; } });
 ok(/quedaba tiempo/.test(await lanza(() => R.proponer(D(mat), { hasta: Date.now() + 60000 }))) && veces === 1, 'sin tiempo para un segundo intento, no lo empieza');
+
+console.log('\n5. El freno');
+limite = false; let marca = null;
+ig.usarFetchDePrueba(async (u) => { const r = await meta(u); return { ...r, headers: new Headers(marca ? { 'x-app-usage': JSON.stringify(marca()) } : {}) }; });
+const barre = async () => {
+  const tocadas = [];
+  R.usarDePrueba({ transporte: async (p, m) => { if (m === 'PATCH') tocadas.push(p); return { ok: true, status: 200, data: p.startsWith('ig_cuentas?select') ? ['uno', 'dos', 'tres', 'uno', 'dos', 'tres', 'uno'].map((usuario) => ({ usuario, grupo: 'cdmx' })) : [] }; } });
+  consultas = 0; return { ...(await R.barrer(Date.now())), consultas, tocadas: tocadas.length };
+};
+let k = 0; marca = () => ({ call_count: 10, total_time: 40 + 10 * ++k, total_cputime: 0 });
+const b1 = await barre();
+ok(b1.consultas === 2 && b1.frenado && !b1.cortado && b1.tocadas === 2, `llega a 60 % en TIEMPO con las llamadas en 10 %, y para en la segunda (${b1.consultas}); las demas no se marcan como revisadas`);
+ok(ig.usoDeMeta() === 60, 'y queda anotado cuanto iba');
+consultas = 0; await V.ver(nuevo());
+ok(consultas === 0, 'con el freno puesto, tampoco pide imagenes');
+consultas = 0; const suya = await ig.leerCuenta('uno');
+ok(consultas === 1 && suya.length === 2, 'lo que pregunta el dueño si pasa');
+const reloj = Date.now; Date.now = () => reloj() + 360000; marca = () => ({ call_count: 5, total_time: 5, total_cputime: 0 });
+const b2 = await barre(); Date.now = reloj;
+ok(b2.consultas === 7 && !b2.frenado, 'una medida vieja no frena: vuelve a leer las siete');
+marca = null; const b3 = await barre();
+ok(b3.consultas === 7 && !b3.frenado, 'y si Meta no manda el dato, sigue como antes');
 console.log(fallos ? `\n${fallos} FALLAS` : '\nTodo en verde'); process.exit(fallos ? 1 : 0);

@@ -141,14 +141,16 @@ async function pedir(path, method, body) {
 }
 
 // ── El barrido: unas cuantas al dia ─────────────────────────────────────────
-// Meta corta por APP y es la MISMA del agente de WhatsApp: unas 100 cuentas en minutos lo tumbaron
-// el 26 dic. Siete al dia dan la vuelta a la lista en una semana.
-const POR_DIA = 7;
+// Meta corta por APP: unas 200 lecturas de cuentas ajenas por hora, y antes si tardan. El 26 dic se llego al tope
+// con unas 100 en minutos. Quince al dia (Abraham, 27 dic: «leamos más de 7») dan la vuelta a la lista en tres dias, y
+// el viernes queda lugar para las imagenes. Si un dia va lento, lo para el freno de api/_instagram.js.
+const POR_DIA = 15;
 async function barrer(ahora) {
   const cuentas = await pedir('ig_cuentas?select=usuario,grupo&activa=is.true&grupo=neq.propia'
     + `&estado=in.(ok,por_comprobar,sin_datos)&order=revisada_en.asc.nullsfirst,usuario.asc&limit=${POR_DIA}`);
-  const out = { leidas: 0, fallidas: [], cortado: false };
+  const out = { leidas: 0, fallidas: [], cortado: false, frenado: false };
   for (const c of cuentas) {
+    if (instagram.hayQueFrenar()) { out.frenado = true; break; } // las que faltan van mañana, como en `cortado`
     let estado = 'ok';
     try {
       const { medianaVistas, medios } = analizarCuenta((await instagram.leerCuenta(c.usuario)).filter((m) => m.vistas > 0));
@@ -232,7 +234,7 @@ module.exports = async (req, res) => {
     console.error('radar:', error);
   }
   const u = propuesta && propuesta.uso;
-  const hallazgos = { barrido, decodificador: await decodifica(), lunes: propuesta ? lunes : null, referencias: propuesta ? propuesta.referencias : null,
+  const hallazgos = { barrido, decodificador: await decodifica(), usoDeMeta: instagram.usoDeMeta(), lunes: propuesta ? lunes : null, referencias: propuesta ? propuesta.referencias : null,
     portadas: propuesta ? propuesta.portadas : null, tomas: propuesta ? propuesta.tomas : null };
   const reg = await supa('rpc/agente_registrar_corrida', 'POST', { p_data: { agente: 'radar', duracion_ms: Date.now() - t0, ok: !error,
     cuantos: propuesta ? propuesta.propuestas.length : 0, hallazgos, aviso_enviado: avisado,
