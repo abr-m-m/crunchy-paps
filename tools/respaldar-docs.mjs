@@ -84,7 +84,9 @@ const CARPETAS = [
   // las cinco veces anteriores no se hizo. Lo que contiene no esta en ninguna otra
   // parte: que perfil colgaba de que centro de cuentas, y por que cada codigo de 2FA
   // salio rechazado.
-  { ruta: 'Instagram',            ext: ['.md'] },
+  // 27 dic 2026, la NOVENA: `.py`. Los que rehacen los videos aprobados (`semana.py`,
+  // `montar.py`) vivian solo en este disco.
+  { ruta: 'Instagram',            ext: ['.md', '.py'] },
   // 21 nov 2026: el MAPA DE TRABAJO. `mapa-trabajo/frentes.json` es la fuente de
   // verdad de los 10 frentes -que piezas existen, cuanto llevan, que va primero- y
   // `docs/mapa-trabajo/` su vista. Los dos fuera del repo: llevan margenes por canal,
