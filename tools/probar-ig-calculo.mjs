@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const {
   mediana, analizarCuenta, UMBRAL_RAZON, UMBRAL_TASA,
-  promptDesmontaje, desmontar, MODELO,
+  proponer, MODELO,
   normalizarDestino, textoAviso,
 } = require('../api/ig-radar.js');
 
@@ -95,28 +95,11 @@ for (const [entrada, como] of [
   ok(!lanzo && res && Array.isArray(res.medios), `${como} no revienta`);
 }
 
-// ── Tarea 4: el desmontaje ──────────────────────────────────────────────────
-// No se llama a la API: eso costaria dinero en cada corrida. Se comprueba lo
-// unico que se puede comprobar gratis y que de verdad importa — que el prompt
-// dice lo que debe y no lleva nada que no deba.
-console.log('\nTarea 4 — el prompt del desmontaje');
-{
-  const p = promptDesmontaje([{ usuario: 'papassabritas', razon: 3.2, grupo: 'grande' }]);
-  ok(!/sk-ant|EAA[A-Za-z0-9]|service_role|eyJ[A-Za-z0-9]/.test(p), 'el prompt no trae llaves');
-  ok(/no hay nada que valga la pena/i.test(p), 'el prompt permite decir que no hubo nada');
-  ok(/copiarlo con un telefono/i.test(p), 'el prompt pide la columna accionable');
-  ok(/marca grande con agencia/i.test(p), 'el prompt avisa de lo que no es copiable');
-  ok(/puede estar pagado/i.test(p), 'el prompt manda tratar con pinzas lo sospechoso');
-  ok(/No inventes nada/i.test(p), 'el prompt prohibe inventar');
-  // Sin esto el prompt podria estar perfecto y no llevar los datos.
-  ok(p.includes('papassabritas'), 'los destacados llegan dentro del prompt');
-  ok(p.includes('"grupo"') || p.includes('grande'), 'el grupo viaja con cada cuenta');
-}
-
+// El encargo al modelo se prueba en tools/probar-ig-semana.mjs (27 dic 2026): el «desmontaje» aparte se fundio en la semana.
 console.log('\nTarea 4 — el modulo carga sin ANTHROPIC_API_KEY');
 // Si el cliente se construyera al cargar el modulo, el require de arriba habria
 // lanzado y esta prueba no existiria. Llegar hasta aqui ES la comprobacion.
-ok(typeof desmontar === 'function', 'desmontar se exporta y el modulo cargo sin la llave');
+ok(typeof proponer === 'function', 'proponer se exporta y el modulo cargo sin la llave');
 ok(MODELO === 'claude-opus-5-5', `el modelo es ${MODELO}`);
 
 // ── Tarea 6: el aviso por WhatsApp ──────────────────────────────────────────
@@ -127,21 +110,22 @@ ok(normalizarDestino('+52 55 1234 5678') === '525512345678', 'quita espacios y e
 ok(normalizarDestino(null) === '', 'null no revienta');
 
 console.log('\nTarea 6 — el texto del aviso');
-ok(textoAviso({ cuantos: 0 }) === null, 'sin destacados NO se manda nada');
-ok(textoAviso(null) === null, 'un informe vacio no manda nada');
+ok(textoAviso('2027-01-04', []) === null, 'sin propuestas NO se manda nada');
+ok(textoAviso(null, null) === null, 'y vacio no revienta');
 {
-  const t = textoAviso({ cuantos: 3, cuentas: ['papassabritas', 'barcel'] });
-  ok(typeof t === 'string' && t.length > 0, 'con destacados si hay texto');
-  ok(t.includes('/radar'), 'el aviso lleva el enlace al informe');
-  ok(t.length < 500, `son tres lineas, no el informe entero (${t.length} caracteres)`);
-  ok(!/sk-ant|EAA[A-Za-z0-9]|service_role/.test(t), 'el aviso no trae llaves');
-  ok(/3 reels/.test(t), 'dice cuantos fueron');
+  const t = textoAviso('2027-01-04', [{ dia: '2027-01-04', tema: 'La vuelta a la oficina' }, { dia: null, tema: 'De reserva' }]);
+  ok(/lunes: La vuelta a la oficina/.test(t) && !/De reserva/.test(t), 'un renglon por dia, sin las de reserva');
+  ok(t.includes('/radar') && t.length < 500, `lleva el enlace y es corto (${t.length} caracteres)`);
 }
-ok(/1 reel reventó/.test(textoAviso({ cuantos: 1, cuentas: ['x'] })), 'singular con uno solo');
+console.log('\n«Me gusta» escondidos');
+{
+  const m = analizarCuenta([...Array(6)].map((_, i) => ({ vistas: i ? 1000 : 9000, meGusta: i ? 50 : null }))).medios[0];
+  ok(m.destaca && m.sospechaPago === false && m.meGusta === null, 'sin el dato no se acusa de pagado, y no se convierte en cero');
+}
 
 console.log('\nLos umbrales son los del spec');
-ok(UMBRAL_RAZON === 2.5, `UMBRAL_RAZON = ${UMBRAL_RAZON}`);
-ok(UMBRAL_TASA === 0.5, `UMBRAL_TASA = ${UMBRAL_TASA}`);
+ok(UMBRAL_RAZON === 3, `UMBRAL_RAZON = ${UMBRAL_RAZON}`);
+ok(UMBRAL_TASA === 0.35, `UMBRAL_TASA = ${UMBRAL_TASA}`);
 
 console.log(fallos ? `\n${fallos} FALLAS` : '\nTodo en verde');
 process.exit(fallos ? 1 : 0);

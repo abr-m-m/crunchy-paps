@@ -81,6 +81,10 @@
     {
       "path": "/api/contador",
       "schedule": "0 7 * * *"
+    },
+    {
+      "path": "/api/ig-radar",
+      "schedule": "0 12 * * *"
     }
   ],
   "functions": {
@@ -89,6 +93,9 @@
     },
     "api/whatsapp.js": {
       "maxDuration": 60
+    },
+    "api/ig-radar.js": {
+      "maxDuration": 300
     }
   }
 }

@@ -4,7 +4,7 @@
 // Lo que prueba de verdad:
 //  · que la llave publica NO alcanza ninguna de las tres tablas (las dos cerraduras, regla 41),
 //  · que radar_informe no suelta nada sin la sesion del dueno,
-//  · que la lista semilla entro ENTERA y en `por_comprobar` (D7: nadie la ha verificado),
+//  · que la lista de cuentas quedo comprobada (27 dic 2026: ya no son 22 sin verificar),
 //  · y que ig_medios guarda DOS lecturas del mismo reel sin pisarse, que es de lo que depende
 //    poder comparar con la semana pasada.
 //
@@ -88,22 +88,18 @@ try {
     conToken && conToken.ok ? 'ok = true' : `ok = true (fallo con: ${conToken && conToken.error})`);
   ok(Array.isArray(conToken && conToken.cuentas), 'devuelve la lista de cuentas');
 
-  console.log('\nLa lista semilla entro entera y sin verificar');
+  console.log('\nLa lista de cuentas quedo comprobada');
   const c = uno(`select
       count(*)::int                                            as total,
       count(*) filter (where estado = 'por_comprobar')::int     as sin_verificar,
-      count(*) filter (where grupo = 'grande')::int             as grandes,
-      count(*) filter (where grupo = 'local')::int              as locales,
-      count(*) filter (where grupo = 'propia')::int             as propias,
-      count(*) filter (where grupo = 'artesanal')::int          as artesanales
+      count(*) filter (where estado = 'ok')::int                as buenas,
+      count(distinct grupo) filter (where estado = 'ok')::int   as temas,
+      count(*) filter (where grupo = 'propia')::int             as propias
     from ig_cuentas`);
-  ok(Number(c.total) === 22, `22 cuentas (hay ${c.total})`);
-  ok(Number(c.sin_verificar) === 22, `las 22 en por_comprobar: nadie las ha verificado (hay ${c.sin_verificar})`);
-  ok(Number(c.grandes) === 1, `1 marca grande (hay ${c.grandes})`);
-  ok(Number(c.locales) === 20, `20 de comida CDMX (hay ${c.locales})`);
+  ok(Number(c.buenas) === 45, `45 cuentas que si se pueden leer (hay ${c.buenas})`);
+  ok(Number(c.sin_verificar) === 1, `solo la propia sin barrer: a esa no se le aprende (hay ${c.sin_verificar})`);
+  ok(Number(c.temas) >= 8, `varios temas y no solo comida: ${c.temas} grupos`);
   ok(Number(c.propias) === 1, `1 propia (hay ${c.propias})`);
-  ok(Number(c.artesanales) === 0,
-    `0 artesanales, y eso es el hueco real de la lista, no un error (hay ${c.artesanales})`);
 
   const cp = uno(`select grupo from ig_cuentas where usuario = 'crunchy.papsmx'`);
   ok(cp.grupo === 'propia', 'la cuenta propia esta y esta bien etiquetada');
@@ -118,7 +114,6 @@ try {
   const tras = uno(`select estado, count(*) over ()::int as n from ig_cuentas where usuario = 'papassabritas'`);
   ok(Number(tras.n) === 1, 'sigue habiendo una sola fila');
   ok(tras.estado === 'ok', 'y el estado ya comprobado NO se pisa');
-  sql(`update ig_cuentas set estado = 'por_comprobar' where usuario = 'papassabritas'`);
 
   console.log('\nig_medios guarda el historico: dos lecturas del mismo reel no se pisan');
   sql(`delete from ig_medios where usuario = 'prueba.radar'`);

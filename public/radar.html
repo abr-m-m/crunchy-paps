@@ -46,15 +46,6 @@ section{margin-top:34px}
        font-variant-numeric:tabular-nums;color:var(--tinta)}
 .razon small{font-size:.7rem;font-weight:400;color:var(--tinta2);letter-spacing:.06em}
 
-/* El unico acento de la pantalla, y solo cuando significa algo. */
-.copiable{background:var(--amarillo);color:#14150f;border-radius:999px;padding:2px 10px;
-          font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
-
-/* La sospecha de pago NO es un dato: es una sospecha, y se lee como tal. */
-.sospecha{margin-top:12px;border:1px solid var(--aviso);background:var(--aviso-s);color:var(--aviso);
-          border-radius:10px;padding:9px 12px;font-size:.84rem}
-.sospecha b{font-weight:700}
-
 /* Lista de especificacion: etiqueta izquierda, valor derecha, divisor de 1px. */
 .cifras{margin-top:14px;border-top:1px solid var(--linea)}
 .cifras div{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--linea);font-size:.88rem}
@@ -72,6 +63,17 @@ section{margin-top:34px}
 .est{font-size:.68rem;text-transform:uppercase;letter-spacing:.08em;border-radius:999px;padding:2px 9px;border:1px solid var(--linea);color:var(--tinta2)}
 .est.malo{border-color:var(--aviso);color:var(--aviso)}
 
+/* La semana propuesta: se lee con el telefono en una mano mientras se graba con la otra. */
+.dia{background:var(--panel);border:1px solid var(--linea);border-radius:16px;padding:18px;margin-top:14px}
+.dia .cual{font-size:.8rem;color:var(--tinta2)}
+.dia .tema{font-family:Archivo,sans-serif;font-size:1.25rem;font-weight:600;line-height:1.2;margin:2px 0 10px;text-wrap:balance}
+.dia .frase{font-family:Archivo,sans-serif;font-size:1.05rem;line-height:1.35}
+.dia h3{font-size:.8rem;font-weight:600;color:var(--tinta2);margin:16px 0 4px}
+.dia ol{margin:0;padding-left:1.2em}
+.dia li{padding:3px 0}
+.dia .dec{font-size:.8rem;font-weight:600;border:1px solid var(--linea);border-radius:999px;padding:2px 10px;margin-left:8px}
+.dia .dec.si{background:var(--amarillo);border-color:var(--amarillo);color:#14150f}
+
 .vacio{background:var(--panel);border:1px dashed var(--linea);border-radius:16px;padding:28px;text-align:center;color:var(--tinta2)}
 .btn{font:inherit;font-weight:600;border:0;border-radius:999px;padding:11px 22px;background:var(--tinta);color:var(--papel);cursor:pointer}
 .btn.sec{background:transparent;color:var(--tinta2);border:1px solid var(--linea);font-weight:500;padding:7px 14px}
@@ -88,7 +90,7 @@ select{font:inherit;padding:7px 11px;border:1px solid var(--linea);border-radius
 <div class="wrap">
   <div id="login">
     <h1>Radar</h1>
-    <p class="sub">Qué reventó esta semana en el nicho, y por qué. Solo para el dueño.</p>
+    <p class="sub">Qué subir esta semana y qué está funcionando afuera. Solo para el dueño.</p>
     <label for="l-tel">Teléfono</label>
     <input id="l-tel" type="tel" inputmode="numeric" autocomplete="username">
     <label for="l-pin">PIN</label>
@@ -99,7 +101,7 @@ select{font:inherit;padding:7px 11px;border:1px solid var(--linea);border-radius
 
   <div id="app" hidden>
     <header>
-      <h1>Radar de Instagram</h1>
+      <h1>La semana de Instagram</h1>
       <p class="sub" id="cabecera"></p>
       <div class="barra">
         <select id="sel-fecha" hidden></select>
@@ -109,14 +111,15 @@ select{font:inherit;padding:7px 11px;border:1px solid var(--linea);border-radius
 
     <div class="tot" id="totales" hidden></div>
 
+    <section id="s-semana" hidden>
+      <h2>La semana propuesta</h2>
+      <p class="sub" id="lectura"></p>
+      <div id="semana"></div>
+    </section>
+
     <section id="s-destacados">
       <h2>Lo que reventó</h2>
       <div id="destacados"></div>
-    </section>
-
-    <section id="s-texto" hidden>
-      <h2>Desmontaje</h2>
-      <div class="reel"><div class="texto" id="texto"></div></div>
     </section>
 
     <section>
@@ -135,7 +138,8 @@ select{font:inherit;padding:7px 11px;border:1px solid var(--linea);border-radius
   const URL_API = (CFG.SUPABASE_URL || '') + '/rest/v1/rpc/';
   const LLAVE = CFG.SUPABASE_ANON_KEY || '';
 
-  const GRUPOS = { artesanal: 'Artesanal', local: 'CDMX', grande: 'Marca grande', propia: 'Nuestra' };
+  const GRUPOS = { artesanal: 'Artesanal', local: 'Creador CDMX', grande: 'Marca grande', propia: 'Nuestra', cdmx: 'La ciudad',
+    comida: 'Comida', humor: 'Humor', deporte: 'Deporte', autos: 'Autos', dinero: 'Dinero', oficio: 'Oficio' };
   const ESTADOS = {
     por_comprobar: 'sin comprobar', ok: 'ok', no_existe: 'no existe',
     no_es_negocio: 'no es de negocio', sin_datos: 'sin datos',
@@ -237,30 +241,15 @@ select{font:inherit;padding:7px 11px;border:1px solid var(--linea);border-radius
     const top = el('div', null, 'top');
     top.appendChild(el('span', '@' + (d.usuario || ''), 'usuario'));
     top.appendChild(el('span', GRUPOS[d.grupo] || d.grupo || '', 'grupo'));
-    if (d.copiableConTelefono) top.appendChild(el('span', 'copiable', 'copiable'));
     const razon = el('span', null, 'razon');
     razon.appendChild(document.createTextNode(Number(d.razon || 0).toFixed(1) + '×'));
     razon.appendChild(el('small', ' su normal'));
     top.appendChild(razon);
     c.appendChild(top);
 
-    if (d.sospechaPago) {
-      const s = el('div', null, 'sospecha');
-      s.appendChild(el('b', 'Puede estar pagado. '));
-      s.appendChild(document.createTextNode(
-        'Las vistas se dispararon pero la interacción cayó muy por debajo de lo normal de esa ' +
-        'cuenta. No hay forma de saberlo desde fuera: es una sospecha, no un dato. Mira las dos ' +
-        'cifras y juzga.'));
-      c.appendChild(s);
-    }
-
     const cif = el('dl', null, 'cifras');
     const filas = [
       ['Vistas', num(d.vistas)],
-      ['Mediana de su cuenta', num(d.medianaVistas)],
-      ['Me gusta', num(d.meGusta)],
-      ['Interacción', (Number(d.tasa || 0) * 100).toFixed(1) + ' %'],
-      ['Interacción normal de la cuenta', (Number(d.medianaTasa || 0) * 100).toFixed(1) + ' %'],
     ];
     for (const [k, v] of filas) {
       const f = el('div');
@@ -281,14 +270,48 @@ select{font:inherit;padding:7px 11px;border:1px solid var(--linea);border-radius
     return c;
   }
 
+  const diaCorto = (f) => (f ? new Date(f + 'T12:00:00Z').toLocaleDateString('es-MX',
+    { day: 'numeric', month: 'long', timeZone: 'UTC' }) : '?');
+  const diaLargo = (f) => new Date(f + 'T12:00:00Z').toLocaleDateString('es-MX',
+    { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+
+  function tarjetaDia(p) {
+    const c = el('div', null, 'dia');
+    const cual = el('p', diaLargo(p.dia), 'cual');
+    if (p.decision === 'si') cual.appendChild(el('span', 'Dijiste que sí', 'dec si'));
+    c.appendChild(cual);
+    c.appendChild(el('p', p.tema, 'tema'));
+    for (const f of (p.frases || [])) c.appendChild(el('p', '«' + f + '»', 'frase'));
+    c.appendChild(el('h3', 'Qué grabar'));
+    const ol = el('ol');
+    for (const t of (p.tomas || [])) ol.appendChild(el('li', t));
+    c.appendChild(ol);
+    c.appendChild(el('h3', 'Texto de la publicación'));
+    c.appendChild(el('p', p.publicacion));
+    c.appendChild(el('h3', 'Por qué ahora'));
+    c.appendChild(el('p', p.porQue));
+    if (p.enlace) {
+      const a = el('a', 'Ver la referencia', 'enlace');
+      a.href = p.enlace; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      c.appendChild(a);
+    }
+    if (p.sabor) { c.appendChild(el('h3', 'Sabor')); c.appendChild(el('p', p.sabor)); }
+    if (p.nota) { c.appendChild(el('h3', 'Lo que dijiste')); c.appendChild(el('p', p.nota)); }
+    return c;
+  }
+
   function pintar() {
     const inf = datos.informe;
+    const dias = (datos.semanas || []).flatMap((s) => s.dias || []);
+    $('s-semana').hidden = !dias.length;
+    $('lectura').textContent = (inf && inf.texto) || '';
+    $('semana').replaceChildren(...dias.map(tarjetaDia));
     pintarFechas();
     pintarTotales(inf);
 
     $('cabecera').textContent = inf
-      ? `Semana del ${inf.desde || '?'} al ${inf.hasta || '?'}. Generado el ${inf.fecha}.`
-      : 'Todavía no hay ningún informe. El primero sale cuando el radar corra por primera vez.';
+      ? `Con lo publicado del ${diaCorto(inf.desde)} al ${diaCorto(inf.hasta)}. Para decir sí o no, escríbele al agente por WhatsApp.`
+      : 'Todavía no hay semana propuesta. Se arma cada viernes para el lunes siguiente.';
 
     const cont = $('destacados');
     cont.replaceChildren();
@@ -302,9 +325,6 @@ select{font:inherit;padding:7px 11px;border:1px solid var(--linea);border-radius
     } else {
       for (const d of destacados) cont.appendChild(tarjetaReel(d));
     }
-
-    $('s-texto').hidden = !(inf && inf.texto);
-    if (inf && inf.texto) $('texto').textContent = inf.texto;
 
     const cu = $('cuentas');
     cu.replaceChildren();

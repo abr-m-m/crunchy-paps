@@ -172,4 +172,25 @@ async function leerRedes(entrada, ahora = Date.now()) {
   }
 }
 
-module.exports = { leerRedes, conectado, periodo, tramos, usarFetchDePrueba };
+// ── Para el barrido y la semana (api/ig-radar.js). Aqui el fallo SI se lanza: quien barre
+// necesita distinguir «esta cuenta no se lee» de «Meta corto por hoy».
+const esLimite = (e) => [4, 17, 32, 613].includes(e && e.codigo);
+const noSeLee = (e) => !!e && (e.sub === 2207013 || e.codigo === 110);
+
+async function leerCuenta(usuario) {
+  if (!/^[a-z0-9._]{1,30}$/.test(usuario)) throw new Error('usuario no valido');
+  const j = await graph(process.env.IG_USER_ID, {
+    fields: `business_discovery.username(${usuario}){followers_count,media.limit(50){id,${CAMPOS},view_count}}` });
+  const n = (v) => (typeof v === 'number' ? v : null);
+  return ((j.business_discovery.media && j.business_discovery.media.data) || []).map((m) => ({
+    id: m.id, tipo: TIPO(m), publicado: m.timestamp, vistas: n(m.view_count), meGusta: n(m.like_count),
+    comentarios: n(m.comments_count), texto: String(m.caption || '').slice(0, 600), enlace: m.permalink }));
+}
+
+/** Lo que le ha funcionado a la cuenta propia, sin limite de fecha: publica poco y su mejor reel es viejo. */
+async function loPropio(ahora = Date.now()) {
+  const ms = await publicaciones('2023-01-01');
+  return { publicaciones: ms.length, mejores: mejores(ms, 8).map(({ enlace, ...x }) => x), ultima: ultima(ms, ahora) };
+}
+
+module.exports = { leerRedes, conectado, periodo, tramos, usarFetchDePrueba, leerCuenta, loPropio, esLimite, noSeLee };

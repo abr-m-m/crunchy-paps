@@ -631,6 +631,14 @@ function sistema(id) {
           + 'Instagram trae ventas, di que con estos datos no se puede saber: no lo deduzcas.'
         : 'De redes sociales NO hay datos: Instagram no esta conectado.')
       : '',
+    // LA SEMANA (27 dic 2026). La arma api/ig-radar.js cada viernes; aqui se lee y se decide.
+    id.esDueno && instagram.conectado()
+      ? '- semana_redes: la semana de Instagram ya PROPUESTA (que subir, frases, tomas que grabar y texto) y '
+        + 'su si o su no de cada dia. Para «que subo», «que grabo» o «propon la semana», usala con `ver`. Primero '
+        + 'enseña los dias en una linea cada uno (dia y tema) y ofrece el detalle; el de un dia, completo. '
+        + 'Solo marca `si` o `no` cuando el lo diga de un dia concreto; si dice que no, enseñale la que entro en su lugar. '
+        + 'Decir que si NO publica nada: el graba, monta y sube. No inventes otra propuesta como si fuera de la lista.'
+      : '',
     id.esDueno
       ? '- ventas: lo que vendio el NEGOCIO en un periodo, y cuando fue el ultimo dia con ventas. No la confundas con mis_pedidos, que solo ve los de quien escribe.'
       : '',
@@ -1536,6 +1544,28 @@ function herramientasPara(id) {
     });
   }
 
+  if (id.esDueno && instagram.conectado()) {
+    lista.push({
+      name: 'semana_redes',
+      description: 'La semana de Instagram propuesta. `ver` trae las vigentes: por dia, el tema, por que ahora con su '
+        + 'enlace, las frases en pantalla, las tomas que hay que grabar, el texto de la publicacion y lo que ya '
+        + 'decidio. `si`, `no` o `pendiente` guardan lo que el dueño decidio de UN dia; con `no` entra una de '
+        + 'reserva y viene en `ahora` (null = ya no quedan). Se propone cada viernes para el lunes siguiente.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          accion: { type: 'string', enum: ['ver', 'si', 'no', 'pendiente'] },
+          dia: { type: 'string', description: 'AAAA-MM-DD, el dia que decide. Cadena vacia con `ver`.' },
+          nota: { type: 'string', description: 'Lo que dijo de esa propuesta, con sus palabras: por que no, o que le '
+            + 'cambia. Sirve para la semana siguiente. Cadena vacia si no dijo nada.' },
+        },
+        required: ['accion', 'dia', 'nota'],
+        additionalProperties: false,
+      },
+      strict: true,
+    });
+  }
+
   // Solo el dueño. Para un cliente, lo que no se puede contestar se ESCALA; para
   // el dueño, se APUNTA. Son dos cosas distintas y por eso son dos herramientas.
   if (id.esDueno) {
@@ -1804,6 +1834,25 @@ async function correrHerramienta(nombre, entrada, id) {
     if (!(id && id.esDueno)) return 'Eso solo lo puede consultar el dueño.';
     const d = await instagram.leerRedes(entrada);
     return d.ok ? JSON.stringify(d) : d.error;
+  }
+
+  if (nombre === 'semana_redes') {
+    if (!(id && id.esDueno)) return 'Eso solo lo puede consultar el dueño.';
+    const e = entrada || {}, dia = String(e.dia || '');
+    const ver = e.accion === 'ver';
+    if (!ver && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(dia)) return 'Falta de que dia es. Preguntaselo.';
+    // El permiso lo vuelve a comprobar la base con este telefono, el que firmo Meta.
+    const r = ver
+      ? await transporte('rpc/ig_semana_ver', 'POST', { p_telefono: id.telefono })
+      : await transporte('rpc/ig_semana_decidir', 'POST', { p_telefono: id.telefono, p_dia: dia,
+          p_decision: String(e.accion || ''), p_nota: String(e.nota || '').slice(0, 500) });
+    if (r.ok && r.data && r.data.error === 'sin_propuesta') return 'No hay ninguna propuesta para ese dia. No se guardo nada.';
+    if (!r.ok || !r.data || r.data.ok !== true) {
+      console.error('wa: semana_redes fallo', r.status, r.data && r.data.error);
+      return ver ? 'No pude leer la semana. Dilo asi.' : 'No se guardo su decision. Dilo asi y que lo intente otra vez.';
+    }
+    if (ver && !r.data.semanas.length) return 'Todavia no hay semana propuesta. Se arma cada viernes para el lunes siguiente. Dilo asi, sin inventar una.';
+    return JSON.stringify(r.data);
   }
 
   if (nombre === 'registrar_hueco') {
