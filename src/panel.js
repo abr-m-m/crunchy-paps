@@ -10320,6 +10320,9 @@ window.cargarCostos = async function cargarCostos() {
     // presentaciones que de verdad se pueden costear, no una lista escrita.
     const eq = document.getElementById('costos-equilibrio');
     if (eq) {
+      // El pago lo dice la receta, no un número escrito aquí: era 350 y dejó de serlo.
+      const mo = ((d.base && d.base.lineas) || []).find((l) => l.concepto === 'Mano de obra');
+      const pagoDia = mo ? Number(mo.unitario).toFixed(2) : '';
       const campo = (id, etq, val, ph) => `
         <label style="display:flex;flex-direction:column;gap:4px;min-width:0;flex:1 1 120px;">
           <span style="font-size:0.6875rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--suave);">${etq}</span>
@@ -10348,7 +10351,7 @@ window.cargarCostos = async function cargarCostos() {
             </label>
             ${campo('eq-papa', 'Papa $/kg', '', 'la de hoy')}
             ${campo('eq-dias', 'Días por tanda', '', d.lever ? d.lever.valor : '2')}
-            ${campo('eq-pago', 'Pago por día', '', '350')}
+            ${campo('eq-pago', 'Pago por día', '', pagoDia)}
             ${campo('eq-fijos', 'Fijos al mes', '', '350')}
             ${campo('eq-objetivo', 'Ganancia que quieres', '', '0')}
           </div>

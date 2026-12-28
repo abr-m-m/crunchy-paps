@@ -131,8 +131,10 @@ ok(base2 && base2.ok === true, `C7 punto_equilibrio responde: ${base2 && base2.o
 const unDia = (await rpc('punto_equilibrio', { p_data: { token, gramos: 100, canal: 'tienda', dias_por_tanda: 1 } })).json;
 ok(num(unDia.costo) < num(base2.costo),
    `C7 embolsar el mismo día baja el costo: ${base2.costo} → ${unDia.costo}`);
-ok(Math.abs(num(unDia.mano_obra_por_kg) * 2 - num(base2.mano_obra_por_kg)) < 0.02,
-   `C7 y la mano de obra por kilo se parte justo a la mitad: ${base2.mano_obra_por_kg} → ${unDia.mano_obra_por_kg}`);
+// Los días los dice la receta (2 hasta el 26 dic 2026; 2.75 medidos después): se comprueba
+// la proporción, no «la mitad», que era el valor de entonces y no la propiedad (regla 53).
+ok(Math.abs(num(unDia.mano_obra_por_kg) * num(base2.dias_por_tanda) - num(base2.mano_obra_por_kg)) < 0.03,
+   `C7 y la mano de obra por kilo baja en proporción a los ${base2.dias_por_tanda} días: ${base2.mano_obra_por_kg} → ${unDia.mano_obra_por_kg}`);
 const papaCara = (await rpc('punto_equilibrio', { p_data: { token, gramos: 100, canal: 'tienda', precio_papa: 60 } })).json;
 ok(num(papaCara.costo) > num(base2.costo),
    `C7 la papa a $60 encarece la bolsa: ${base2.costo} → ${papaCara.costo}`);

@@ -87,6 +87,8 @@ const CARPETAS = [
   // 27 dic 2026, la NOVENA: `.py`. Los que rehacen los videos aprobados (`semana.py`,
   // `montar.py`) vivian solo en este disco.
   { ruta: 'Instagram',            ext: ['.md', '.py'] },
+  // 27 dic 2026: el plan de contenido del mes. El .json es la fuente; el .xlsx sale de el.
+  { ruta: 'Instagram/plan-mensual', ext: ['.json', '.xlsx'] },
   // 21 nov 2026: el MAPA DE TRABAJO. `mapa-trabajo/frentes.json` es la fuente de
   // verdad de los 10 frentes -que piezas existen, cuanto llevan, que va primero- y
   // `docs/mapa-trabajo/` su vista. Los dos fuera del repo: llevan margenes por canal,
