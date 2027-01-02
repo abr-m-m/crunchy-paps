@@ -209,12 +209,13 @@ def medir():
 
 def leer_juntas(datos):
     """Lanza de seis en seis las consultas que declaran las piezas. Una tras otra pasaban de dos minutos (1 ene 2027).
-    Solo adelanta la lectura: quien decide sigue siendo cada `medir_*`, y una que falle se guarda vacia, igual que antes."""
+    Solo adelanta la lectura: quien decide sigue siendo cada `medir_*`, y una que falle se vuelve a leer alli."""
     consultas = {it[k] for f in datos['frentes'] for it in f['items']
                  for k in ('sigue_hecho', 'sigue_pendiente', 'uso') if it.get(k)}
     with ThreadPoolExecutor(6) as hilos:
         for c, filas in zip(consultas, hilos.map(sql, consultas)):
-            YA_LEIDO[c] = filas
+            if filas:  # vacia = puede ser un tropiezo de la conexion: quien la mida la vuelve a pedir, sola
+                YA_LEIDO[c] = filas
 
 
 def medir_pendientes(datos):

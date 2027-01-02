@@ -117,6 +117,20 @@ select{font:inherit;padding:7px 11px;border:1px solid var(--linea);border-radius
       <div id="semana"></div>
     </section>
 
+    <section id="s-comentarios" hidden>
+      <h2>Lo que te dicen</h2>
+      <p class="sub" id="com-resumen"></p>
+      <div id="com-pendientes"></div>
+      <div class="cuentas" id="com-ultimos" style="margin-top:14px"></div>
+    </section>
+
+    <section id="s-botana" hidden>
+      <h2>Qué hizo comentar a la gente en botana</h2>
+      <p class="sub" id="bot-lectura"></p>
+      <div id="bot-lista"></div>
+      <p class="sub" id="bot-pie"></p>
+    </section>
+
     <section id="s-destacados">
       <h2>Lo que reventó</h2>
       <div id="destacados"></div>
@@ -139,7 +153,7 @@ select{font:inherit;padding:7px 11px;border:1px solid var(--linea);border-radius
   const LLAVE = CFG.SUPABASE_ANON_KEY || '';
 
   const GRUPOS = { artesanal: 'Artesanal', local: 'Creador CDMX', grande: 'Marca grande', propia: 'Nuestra', cdmx: 'La ciudad',
-    comida: 'Comida', humor: 'Humor', deporte: 'Deporte', autos: 'Autos', dinero: 'Dinero', oficio: 'Oficio' };
+    comida: 'Comida', humor: 'Humor', deporte: 'Deporte', autos: 'Autos', dinero: 'Dinero', oficio: 'Oficio', botana: 'Botana' };
   const ESTADOS = {
     por_comprobar: 'sin comprobar', ok: 'ok', no_existe: 'no existe',
     no_es_negocio: 'no es de negocio', sin_datos: 'sin datos',
@@ -300,7 +314,62 @@ select{font:inherit;padding:7px 11px;border:1px solid var(--linea);border-radius
     return c;
   }
 
+  const CLASES = { elogio: ['elogio', 'elogios'], antojo: ['antojo', 'antojos'], pregunta: ['pregunta', 'preguntas'], queja: ['queja', 'quejas'], otro: ['otro', 'otros'] };
+  const liga = (txt, url) => {
+    const a = el('a', txt, 'enlace');
+    a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    return a;
+  };
+
+  function pintarComentarios() {
+    const c = datos.comentarios, hay = !!(c && c.total);
+    $('s-comentarios').hidden = !hay;
+    if (!hay) return;
+    const cuantos = Object.keys(CLASES).map((k) => [(c.porClase || {})[k] || 0, k]).filter(([n, k]) => n || k === 'queja')
+      .map(([n, k]) => `${num(n)} ${CLASES[k][n === 1 ? 0 : 1]}`).join(', ');
+    const p = c.pendientes || [];
+    $('com-resumen').textContent = `${num(c.total)} comentarios desde el ${diaCorto(c.desde)} de ${String(c.desde).slice(0, 4)}: ${cuantos}. `
+      + (p.length ? `Sin contestar: ${p.length}.` : 'Ninguna pregunta reciente está sin contestar.');
+    $('com-pendientes').replaceChildren(...p.map((x) => {
+      const t = el('div', null, 'dia');
+      t.appendChild(el('p', `${x.clase === 'queja' ? 'Queja' : 'Pregunta'} del ${diaCorto(x.fecha)}`, 'cual'));
+      t.appendChild(el('p', x.texto, 'tema'));
+      if (x.sugerida) { t.appendChild(el('h3', 'Puedes contestar')); t.appendChild(el('p', x.sugerida)); }
+      if (x.enlace) t.appendChild(liga('Contestar en Instagram', x.enlace));
+      return t;
+    }));
+    $('com-ultimos').replaceChildren(...(c.ultimos || []).map((x) => {
+      const f = el('div');
+      f.appendChild(el('span', CLASES[x.clase][0], 'grupo'));
+      f.appendChild(el('span', x.texto, 'nota'));
+      f.appendChild(el('span', diaCorto(x.fecha) + ' ' + String(x.fecha).slice(0, 4), 'sub'));
+      return f;
+    }));
+  }
+
+  function pintarBotana() {
+    const b = datos.botana;
+    $('s-botana').hidden = !b;
+    if (!b) return;
+    $('bot-lectura').textContent = b.lectura;
+    $('bot-lista').replaceChildren(...(b.publicaciones || []).map((x) => {
+      const t = el('div', null, 'dia');
+      t.appendChild(el('p', `@${x.cuenta}, ${diaCorto(x.fecha)}`, 'cual'));
+      t.appendChild(el('p', `${num(x.comentarios)} comentarios`, 'tema'));
+      t.appendChild(el('p', x.pide === 'nada' ? 'No le pide nada a la gente.' : 'Pide ' + x.pide + '.'));
+      t.appendChild(el('p', x.porQue, 'pie'));
+      t.appendChild(el('p', '«' + x.texto + '»', 'pie'));
+      if (x.enlace) t.appendChild(liga('Ver la publicación', x.enlace));
+      return t;
+    }));
+    const dias = ((b.cuentas || [])[0] || {}).dias;
+    $('bot-pie').textContent = `De los últimos ${dias} días` + (dias > 30 ? ', porque en el último mes ninguna destacó' : '') + '. Comentarios normales por publicación: ' + (b.cuentas || []).map((c) => `@${c.usuario}, ${num(c.normal)}`).join('; ')
+      + `. Leído el ${diaCorto(b.leidoEl)}. De otras marcas Instagram solo deja ver cuántos comentarios hay, no lo que dicen.`;
+  }
+
   function pintar() {
+    pintarComentarios();
+    pintarBotana();
     const inf = datos.informe;
     const dias = (datos.semanas || []).flatMap((s) => s.dias || []);
     $('s-semana').hidden = !dias.length;

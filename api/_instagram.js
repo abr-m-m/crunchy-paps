@@ -225,4 +225,21 @@ async function loPropio(ahora = Date.now()) {
   return { publicaciones: ms.length, mejores: mejores(ms, 8).map(({ enlace, ...x }) => x), ultima: ultima(ms, ahora) };
 }
 
-module.exports = { leerRedes, usuarioDe, conectado, periodo, tramos, usarFetchDePrueba, leerCuenta, leerImagenes, loPropio, esLimite, noSeLee, usoDeMeta, hayQueFrenar };
+/**
+ * Los comentarios de la cuenta propia, con cuantas respuestas tiene cada uno. Solo las 100 publicaciones mas recientes y
+ * 50 comentarios por publicacion, que es lo que da Meta de una vez. `/ordered_comments` y no `/comments`: la
+ * documentacion pide para este solo `instagram_basic`, que es el permiso que tenemos. Quien escribio no viene.
+ */
+async function comentariosPropios() {
+  const j = await graph(`${process.env.IG_USER_ID}/media`, { fields: 'id,caption,permalink,comments_count', limit: '100' });
+  const con = (j.data || []).filter((m) => m.comments_count > 0), out = [];
+  for (let i = 0; i < con.length; i += 5) {
+    out.push(...(await Promise.all(con.slice(i, i + 5).map(async (m) => ((await graph(`${m.id}/ordered_comments`,
+      { fields: 'id,text,timestamp,replies{id}', limit: '50' })).data || []).filter((c) => c.id && c.text && c.timestamp).map((c) => ({
+      id: String(c.id), idMedio: String(m.id), enlace: m.permalink || null, publicacion: String(m.caption || '').replace(/\s+/g, ' ').slice(0, 160),
+      texto: String(c.text).slice(0, 1000), escrito: c.timestamp, respuestas: ((c.replies && c.replies.data) || []).length }))))).flat());
+  }
+  return out;
+}
+
+module.exports = { comentariosPropios, leerRedes, usuarioDe, conectado, periodo, tramos, usarFetchDePrueba, leerCuenta, leerImagenes, loPropio, esLimite, noSeLee, usoDeMeta, hayQueFrenar };
