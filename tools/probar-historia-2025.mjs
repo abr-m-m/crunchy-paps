@@ -32,8 +32,8 @@ try {
       bool_and(vendedor_excel ilike '%local%' and anio=2026) filter (where origen_cliente<>'excel') solo26,
       count(*) filter (where origen_cliente='sin identificar' and cliente is not null) inventados, count(distinct id) u from bi.h_app_ventas`),
     rpc('rpc/validar_vendedor_pin', { p_data: { telefono: '5500000001', pin: '1234' } }), rpc('rpc/validar_vendedor_pin', { p_data: { telefono: '5500000003', pin: '1234' } }) ]);
-  console.log('\nLa historia'); ok(t.n == 1538 && t.u == 1538, `1,538 ordenes, ninguna duplicada por los cruces (${t.n})`);
-  ok(t.a25 == 88404 && t.a26 == 50033, `cuadra con el Excel: 2025 $${t.a25} · 2026 $${t.a26}`);
+  console.log('\nLa historia'); ok(t.n == 1535 && t.u == 1535, `1,535 ordenes (1,538 menos los 3 inventarios, 2 ene 2027), ninguna duplicada por los cruces (${t.n})`);
+  ok(t.a25 == 88404 && t.a26 == 47050, `cuadra con el Excel: 2025 $${t.a25} · 2026 $${t.a26}`);
   ok(t.solo26 === true, 'vendedor y cliente solo se invierten en 2026 y en lo capturado como Local'); ok(t.inventados == 0, 'lo no identificado queda vacio, no se inventa');
   const f = Object.fromEntries((await sql(`select a.id, a.vinculo, c.nombre, c.direccion, c.cp, c.aprobado_b2b ap, c.tipo_id, c.telefono, c.fecha_creacion::date::text alta, c.acepta_promos p from historico.app_clientes a left join public.clientes c on c.id=a.id_cliente where a.id in (${IDS})`)).map((x) => [x.id, x]));
   console.log('\nRegla 1: mantener'); ok(f[990001].vinculo === 'telefono' && f[990001].nombre === 'Completa Zutanez' && f[990001].direccion === 'Calle Buena 1' && f[990001].cp === '03400', 'se enlaza y su ficha NO cambia');
@@ -78,8 +78,20 @@ try {
       (select round(sum(venta),2) from bi.h_app_ventas where fecha between '2025-04-01' and '2025-04-30') a,
       (select round(sum(total),2) from historico.app_lineas l join historico.app_ordenes o on o.id=l.id_orden
         where o.fecha between '2025-01-01' and '2025-12-31' and lower(regexp_replace(l.sabor,'^abts ','','i'))='natural') n`)]);
-  ok(Math.round(y25.mtd_actual) === 88404 && y25.historia.pedidos === 1282, `2025 completo: $${Math.round(y25.mtd_actual)}, y dice que viene de la app anterior`);
-  ok(Number(jun.mtd_actual) === Number(real.j) && Number(real.j) > 0 && jun.historia.pedidos === 0, `de mayo a diciembre de 2026, ya con esta app, no cambio: $${jun.mtd_actual}`);
+  ok(Math.round(y25.historia.neto) === 88404 && y25.historia.pedidos === 1282 && Number(y25.depositos.neto) === 6127 && Math.round(y25.mtd_actual) === 94531,
+    `2025 completo: $88,404 de la app anterior y $6,127 de depositos sin pedido = $${Math.round(y25.mtd_actual)}`);
+  const aparte = Number(jun.cuaderno.neto) + Number(jun.depositos.neto);
+  ok(aparte > 0 && Math.abs(Number(jun.mtd_actual) - aparte - Number(real.j)) < 0.01 && Number(real.j) > 0 && jun.historia.pedidos === 0,
+    `de mayo a diciembre de 2026: lo de esta app no cambio ($${real.j}) y se le suma lo del cuaderno ($${aparte})`);
+  const [cua] = await sql(`select (select sum(total) from historico.cuaderno_lineas l join historico.cuaderno_ventas v on v.id=l.id_venta where v.fuente='cuaderno')::float c,
+    (select sum(total) from historico.cuaderno_lineas l join historico.cuaderno_ventas v on v.id=l.id_venta where v.fuente='deposito')::float d,
+    (select count(*) from (select id from bi.ordenes_con_historia group by id having count(*)>1) x)::int rep,
+    (select count(*) from bi.detalle_con_historia d where d.fuente in ('cuaderno','deposito') and not exists (select 1 from bi.ordenes_con_historia o where o.id=d.id_orden))::int sueltas,
+    has_table_privilege('anon','historico.cuaderno_ventas','select') or has_table_privilege('authenticated','historico.cuaderno_lineas','select') ab`);
+  ok(cua.c === 19232 && cua.d === 7767 && Number(res.j.cuaderno) === cua.c && Number(res.j.depositos) === cua.d, `la tendencia dice cuanto viene de cada uno: $${res.j.cuaderno} y $${res.j.depositos}`);
+  ok(cua.rep === 0 && cua.sueltas === 0, 'ningun pedido repetido entre las fuentes y ninguna linea suelta del cuaderno');
+  ok(!cua.ab, 'la llave publica no lee el cuaderno');
+  ok(y25.top_sabores.every((q) => q.sabor !== 'Sin desglose' && q.pzas > 0), 'un deposito no sale como sabor mas vendido');
   ok(Number(y25.por_cobrar_monto) === Number(real.c), 'por cobrar sigue siendo solo lo de hoy');
   ok(Number(nat.mtd_actual) === Number(real.n) && !y25.top_sabores.some((q) => /^abts|^natural$/i.test(q.sabor)), `«Natural» y «Abts Natural» son Naturales: $${nat.mtd_actual}`);
   const S = res.j.serie, M = res.j.margen || [], ab = S.find((q) => q.mes === '2025-04');

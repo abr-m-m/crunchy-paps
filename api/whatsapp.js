@@ -1536,7 +1536,7 @@ function herramientasPara(id) {
       description: 'Las ventas del NEGOCIO (todos los pedidos, no solo los de quien escribe): '
         + 'cuanto se vendio en un periodo y CUANDO FUE EL ULTIMO DIA CON VENTAS. '
         + 'El ultimo dia no depende del periodo que pidas. Sin fechas, toma los ultimos 90 dias. '
-        + 'Llega hasta enero de 2025: INCLUYE las ventas de la app anterior. '
+        + 'Llega hasta enero de 2025: INCLUYE las ventas de la app anterior, las que solo estaban en el cuaderno y los depositos sin pedido. '
         + 'OJO A LOS CAMPOS: `neto` es subtotal menos descuento y NO lleva envio; `cobrado` SI lo '
         + 'lleva, asi que `cobrado = neto + envioCobrado`. Si el dueño pregunta por que no cuadran, '
         + 'esa es la razon y la puedes explicar.',

@@ -1117,6 +1117,7 @@ function _rangoInforme() {
     return { desde: _iso(ini), hasta: _iso(fin) };
   }
   if (p === 'anio') return { desde: hoy.getFullYear() + '-01-01', hasta: _iso(hoy) };
+  if (p === '2026') return { desde: '2026-01-01', hasta: '2026-12-31' };
   if (p === '2025') return { desde: '2025-01-01', hasta: '2025-12-31' };
   if (p === 'todo') return { desde: '2025-01-01', hasta: _iso(hoy) };   // ahi empieza la historia
   if (p === 'libre') {
@@ -1188,7 +1189,18 @@ function _pintarNotaFiltro(d) {
     txt = `Incluye ${Number(h.pedidos).toLocaleString('es-MX')} pedidos de la app anterior ($${Math.round(Number(h.neto)).toLocaleString('es-MX')}), del ` +
           fmt(h.desde) + ' al ' + fmt(h.hasta) + '. No traen costo ni saldo por cobrar · ' + txt;
   }
+  // Lo que ninguna app tiene: lo anotado solo en el cuaderno y los depositos sin pedido.
+  const aparte = _resAparte(d.cuaderno && d.cuaderno.neto, d.depositos && d.depositos.neto);
+  if (aparte) txt = aparte + ' · ' + txt;
   el.textContent = txt;
+}
+
+// Una sola frase para el tablero y la tendencia; vacia si en el periodo no hay nada de eso.
+function _resAparte(cuaderno, depositos) {
+  const p = (n) => '$' + Math.round(Number(n)).toLocaleString('es-MX'), t = [];
+  if (Number(cuaderno) > 0) t.push(`${p(cuaderno)} que solo estaban en el cuaderno`);
+  if (Number(depositos) > 0) t.push(`${p(depositos)} de depósitos sin pedido`);
+  return t.length ? 'Incluye ' + t.join(' y ') : '';
 }
 
 // Sabores y presentaciones para los desplegables. Sale de `productos`, que es
@@ -2438,6 +2450,7 @@ async function renderResultados() {
       <span class="res-ult">última venta: ${ultVenta}</span>
     </div>
     ${r.historia && r.historia.desde ? `<div style="font-size:0.74rem;color:var(--suave);margin:-4px 0 10px;">De ${_resMesCorto(r.historia.desde)} a ${_resMesCorto(r.historia.hasta)} son ventas de la app anterior.</div>` : ''}
+    ${_resAparte(r.cuaderno, r.depositos) ? `<div style="font-size:0.74rem;color:var(--suave);margin:-4px 0 10px;">${_resAparte(r.cuaderno, r.depositos)}.</div>` : ''}
     <div class="res-rejilla">
       ${tarjetas.join('')}
     </div>`;
