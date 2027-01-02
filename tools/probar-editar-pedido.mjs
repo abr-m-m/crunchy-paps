@@ -51,6 +51,16 @@ const alta = async (nombre, tipoId = 1) => {
 const linea = (id, pres, n, precio, caja = 0) => ({ idProducto: String(id), sabor: 'EDIT-' + sufijo, presentacion: pres, tipoVenta: 'Por Pieza', cantidad: n, gramos: 0, precio, subtotal: Math.round(precio * n * 100) / 100, ...(caja ? { caja } : {}) });
 const pedidoCli = async (c, productos, total, extra = {}) => (await rpc('crear_pedido', { p_data: { tokenCliente: c.token, idCliente: c.id, nombre: c.nombre, telefono: c.tel, cp: '03400', colonia: 'Álamos', direccion: 'Calle 1', metodoEntrega: 'coordinar', tipoPagoId: 1, tipoPago: 'Efectivo', notas: '[edit] prueba', idempotencyKey: 'edit-' + c.tel + '-' + Math.random(), total, productos, ...extra } })).json;
 const pedidoVend = async (quien, c, tipoCliente, productos, total, extra = {}) => (await rpc('crear_pedido', { p_data: { token: quien.token, idCliente: c.id, nombre: c.nombre, telefono: c.tel, tipoCliente, canal: tipoCliente === 'tienda' ? 'b2b' : 'web', cp: '03400', colonia: 'Álamos', direccion: 'Calle 1', metodoEntrega: 'coordinar', tipoPagoId: 1, tipoPago: 'Efectivo', notas: '[edit] prueba', idempotencyKey: 'edit-v-' + c.tel + '-' + Math.random(), total, productos, ...extra } })).json;
+// «Sin lote activo» de verdad: staging puede tener abiertos los lotes de otra prueba (el 1 ene 2027 habia uno desde el
+// 29 nov 2026, y A10 y C17 fallaban por eso). Se cierran un instante y se reabren tal como estaban.
+const sinLoteActivo = async (fn) => {
+  const otros = sql(`select id_lote, estatus from lotes_produccion where lower(estatus) = 'activo'`);
+  if (otros.length) sql(`update lotes_produccion set estatus = 'Cerrado' where id_lote in (${otros.map(l => `'${l.id_lote}'`).join(', ')}) returning id_lote`);
+  try { return await fn(); } finally {
+    for (const e of new Set(otros.map(l => l.estatus)))
+      sql(`update lotes_produccion set estatus = '${e}' where id_lote in (${otros.filter(l => l.estatus === e).map(l => `'${l.id_lote}'`).join(', ')}) returning id_lote`);
+  }
+};
 const estatus = (idOrden, campos, quien = ana) => rpc('actualizar_estatus_pedido', { p_data: { token: quien.token, idOrden: String(idOrden), actualizadoPor: 'probar-editar', ...campos } });
 const confirmar = (p) => estatus(p?.idOrden, { estatusPedido: 'En proceso' });
 const pagar = (p) => estatus(p?.idOrden, { estatusPago: 'Pagado' });
@@ -150,7 +160,7 @@ if (corre('A')) {
   // editar_pedido, y no cambia nada — ni las líneas, ni la cabecera, ni ninguno de los dos lotes.
   sql(`update lotes_produccion set estatus = 'Cerrado' where id_lote = '${idLoteB}'`);
   const antes10 = JSON.stringify([lineasDe(pSame.idOrden), cab(pSame.idOrden).total, kgLote(), kgLoteB()]);
-  const r10 = (await editar(ana, pSame.idOrden, [{ id: lSame1.id, cantidad: 9 }])).json;
+  const r10 = (await sinLoteActivo(() => editar(ana, pSame.idOrden, [{ id: lSame1.id, cantidad: 9 }]))).json;
   ok(r10?.error === 'sin_lote' && JSON.stringify([lineasDe(pSame.idOrden), cab(pSame.idOrden).total, kgLote(), kgLoteB()]) === antes10,
      `A10 sin lote activo: ${r10?.error}, nada cambió (líneas, cabecera, LOTE-A ${kgLote()}, LOTE-B ${kgLoteB()})`);
 
@@ -351,7 +361,7 @@ if (corre('C')) {
   // C17. Sin lote activo, agregar a un pedido confirmado se revierte entero.
   sql(`update lotes_produccion set estatus = 'Cerrado' where id_lote = '${idLote}'`);
   const antes17 = JSON.stringify([lineasDe(p5.idOrden), cab(p5.idOrden).total]);
-  const r17 = (await editar(ana, p5.idOrden, [{ id: l14[0]?.id, cantidad: 8 }, { idProducto: String(P250), cantidad: 1 }])).json;
+  const r17 = (await sinLoteActivo(() => editar(ana, p5.idOrden, [{ id: l14[0]?.id, cantidad: 8 }, { idProducto: String(P250), cantidad: 1 }]))).json;
   sql(`update lotes_produccion set estatus = 'Activo' where id_lote = '${idLote}'`);
   ok(r17?.error === 'sin_lote' && JSON.stringify([lineasDe(p5.idOrden), cab(p5.idOrden).total]) === antes17, `C17 sin lote: ${r17?.error}, y la cantidad 8 tampoco se aplicó`);
 }

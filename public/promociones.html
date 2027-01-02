@@ -297,7 +297,7 @@ td.bien{color:var(--bien-tx);font-weight:700}
     // La clave va delante: es lo que se copia a la hoja del mes siguiente
     // para corregir ESTA promocion en vez de crear otra.
     return (p.clave ? p.clave + ' · ' : '') +
-           t + ' · ' + v + ' · ' + pu + ' · ' + (p.desde || '') + ' → ' + (p.hasta || '');
+           t + (p.cajas && p.cajas.length ? ' por caja de ' + p.cajas.join(', ') : '') + ' · ' + v + ' · ' + pu + ' · ' + (p.desde || '') + ' → ' + (p.hasta || '');
   }
 
   // ── El editor ───────────────────────────────────────────────────────────
@@ -306,16 +306,44 @@ td.bien{color:var(--bien-tx);font-weight:700}
     var rej = document.createElement('div'); rej.className = 'rejilla';
     rej.appendChild(inp('Nombre', p.nombre, 'text', function (v) { p.nombre = v; pintar(); }));
     rej.appendChild(sel('Tipo', p.tipo, TIPOS, function (v) {
-      p.tipo = v; if (v === 'paquete') p.items = (p.items || []).filter(function (i) { return i.idProducto; });
+      p.tipo = v; if (v === 'paquete') p.cajas = null;
+      if (v === 'precio_fijo' && p.cajas) p.cajas = p.cajas.slice(-1);   // un precio fijo es de UNA caja
+      if (v === 'paquete') p.items = (p.items || []).filter(function (i) { return i.idProducto; });
       pintar();
     }));
-    rej.appendChild(inp(p.tipo === 'precio_fijo' ? 'Precio ($)' : 'Descuento (%)', p.valor, 'number',
+    rej.appendChild(inp(p.tipo === 'precio_fijo' ? (p.cajas ? 'Precio de la caja ($)' : 'Precio ($)') : 'Descuento (%)', p.valor, 'number',
       function (v) { p.valor = v; pintar(); }));
-    rej.appendChild(sel('Quién la ve', p.publico, PUBLICOS, function (v) { p.publico = v; pintar(); }));
+    rej.appendChild(sel('Quién la ve', p.publico, PUBLICOS, function (v) {
+      p.publico = v; if (v !== 'tiendas') p.cajas = null; pintar();
+    }));
     rej.appendChild(inp('Desde', p.desde, 'date', function (v) { p.desde = v; pintar(); }));
     rej.appendChild(inp('Hasta', p.hasta, 'date', function (v) { p.hasta = v; pintar(); }));
     rej.appendChild(sel('Al tocarla, lleva', p.aterrizaEn, ATERRIZA, function (v) { p.aterrizaEn = v; pintar(); }));
     caja.appendChild(rej);
+
+    // POR PIEZA O POR CAJA (1 ene 2027). La caja solo se vende a tiendas: elegir un tamaño pone ese publico.
+    if (p.tipo !== 'paquete') {
+      var bc = document.createElement('div'); bc.className = 'bloque';
+      var hc = document.createElement('h3'); hc.textContent = 'Cómo se compra'; bc.appendChild(hc);
+      bc.appendChild(check('Por pieza', !(p.cajas && p.cajas.length), function () { p.cajas = null; pintar(); }));
+      [3, 6, 12].forEach(function (n) {
+        bc.appendChild(check('Caja de ' + n, (p.cajas || []).indexOf(n) >= 0, function (v) {
+          var c = p.tipo === 'precio_fijo' ? [] : (p.cajas || []).filter(function (x) { return x !== n; });
+          if (v) c.push(n);
+          p.cajas = c.length ? c.sort(function (a, b) { return a - b; }) : null;
+          if (p.cajas) p.publico = 'tiendas';
+          pintar();
+        }));
+      });
+      if (p.cajas) {
+        var nc = document.createElement('div');
+        nc.style.cssText = 'margin-top:9px;font-size:.8rem;color:var(--tinta2)';
+        nc.textContent = 'Solo para tiendas. Se aplica sobre el precio de caja, que ya trae su propio descuento. ' +
+          'El presupuesto cuenta todo lo que baja desde el precio por pieza.';
+        bc.appendChild(nc);
+      }
+      caja.appendChild(bc);
+    }
 
     // LOS TRES TOPES. Vacio = sin tope. El de presupuesto es el que protege
     // de verdad: con «50 usos» una promocion cuesta muy distinto segun quien
@@ -405,7 +433,7 @@ td.bien{color:var(--bien-tx);font-weight:700}
 
     // ── El margen, que es el punto de la pantalla ─────────────────────────
     if ((p.margen || []).length) {
-      var bm = document.createElement('div'); bm.className = 'bloque';
+      var bm = document.createElement('div'); bm.className = 'bloque'; bm.style.overflowX = 'auto';
       var hm = document.createElement('h3'); hm.textContent = 'Lo que deja, SKU por SKU'; bm.appendChild(hm);
       var t = document.createElement('table'); t.className = 'margen';
       t.innerHTML = '<tr><th>Producto</th><th>Canal</th><th style="text-align:right">Lista</th>' +
@@ -413,7 +441,7 @@ td.bien{color:var(--bien-tx);font-weight:700}
                     '<th style="text-align:right">Margen</th></tr>';
       p.margen.forEach(function (m) {
         var tr = document.createElement('tr');
-        tr.innerHTML = '<td>' + m.sabor + ' · ' + m.presentacion + '</td><td>' + m.canal + '</td>' +
+        tr.innerHTML = '<td>' + m.sabor + ' · ' + m.presentacion + (m.piezas ? ' · caja de ' + m.piezas : '') + '</td><td>' + m.canal + '</td>' +
           '<td class="num">' + pesos(m.precioLista) + '</td>' +
           '<td class="num"><b>' + pesos(m.precioPromo) + '</b></td>' +
           '<td class="num">' + (m.costo == null ? '—' : pesos(m.costo)) + '</td>' +
@@ -612,7 +640,7 @@ td.bien{color:var(--bien-tx);font-weight:700}
   // SABOR no tiene id, asi que no puede ser obligatoria.
   var CABECERAS = ['Clave', 'Nombre', 'Vigencia desde', 'Vigencia hasta', 'id producto', 'SKU',
                    '% Descuento', 'Canal', 'Segmentación', 'Presupuesto', 'Límite por cliente',
-                   'Límite total', 'Gancho'];
+                   'Límite total', 'Gancho', 'Caja'];
   var filasX = null;   // lo ultimo que se leyo del archivo
 
   function plantilla() {
@@ -648,7 +676,8 @@ td.bien{color:var(--bien-tx);font-weight:700}
       { 'columna': 'Presupuesto', 'que vale': 'pesos de descuento', 'notas': 'vacio = sin tope' },
       { 'columna': 'Límite por cliente', 'que vale': 'numero de PEDIDOS', 'notas': 'vacio = sin tope' },
       { 'columna': 'Límite total', 'que vale': 'numero de PEDIDOS', 'notas': 'vacio = sin tope' },
-      { 'columna': 'Gancho', 'que vale': 'si / vacio', 'notas': 'solo con «si» se admite bajar del piso de margen (' + piso + ' %)' }
+      { 'columna': 'Gancho', 'que vale': 'si / vacio', 'notas': 'solo con «si» se admite bajar del piso de margen (' + piso + ' %)' },
+      { 'columna': 'Caja', 'que vale': '3, 6, 12, «6 y 12» o «todas»; vacio = por pieza', 'notas': 'solo canal tienda. El descuento va sobre el precio de caja; un producto sin precio de caja no entra' }
     ];
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(notas), 'Como se llena');
 
@@ -738,7 +767,7 @@ td.bien{color:var(--bien-tx);font-weight:700}
         var cuantos = x.skus == null ? reglas : x.skus;
         celda(tr, cuantos + (cuantos === 1 ? ' SKU' : ' SKU') +
                   (reglas !== cuantos ? ' (' + reglas + (reglas === 1 ? ' regla)' : ' reglas)') : ''));
-        celda(tr, x.pct + ' %', 'num');
+        celda(tr, x.pct + ' %' + (x.cajas ? ' · caja ' + x.cajas.join(', ') : ''), 'num');
         celda(tr, ({ consumidores: 'consumidor', tiendas: 'tienda',
                      restaurantes: 'restaurante' })[x.canal] || 'todos');
         celda(tr, x.desde + ' → ' + x.hasta);

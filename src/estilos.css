@@ -366,7 +366,7 @@ select.inp { appearance: none; cursor: pointer; }
   background:var(--panel,#fff);border:1px solid var(--linea,#e2ddd4);
   border-left:3px solid var(--rojo);border-radius:10px;padding:9px 12px}
 .promo-banda-pct{font-weight:800;color:var(--rojo);font-variant-numeric:tabular-nums;white-space:nowrap}
-.promo-banda-nom{flex:1;min-width:0;font-weight:700;font-size:.9rem}
+.promo-banda-nom{flex:1 1 9rem;min-width:0;font-weight:700;font-size:.9rem}
 .promo-banda-hasta{font-size:.76rem;opacity:.7;white-space:nowrap}
 
 .promo-cinta {
@@ -1298,6 +1298,9 @@ button > svg[aria-hidden]:only-child { width:22px; height:22px; }
   font-family:'Inter',sans-serif; font-weight:600; font-size:0.72rem; cursor:pointer; touch-action:manipulation; padding:0 6px; }
 .u-chip.sel { background:var(--amarillo); border-color:var(--amarillo); color:#111; }
 .u-chip .u-x { font-size:0.7rem; margin-left:4px; opacity:.85; }
+.u-precio s { color:var(--suave); }
+.u-promo { background:var(--rojo); color:#fff; font-weight:800; font-size:0.68rem; padding:1px 6px; border-radius:50px; white-space:nowrap; }
+.u-punto { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--rojo); margin-left:5px; vertical-align:middle; }
 .u-precio { font-size:0.78rem; color:var(--suave); margin-top:6px; }
 .u-precio b { color:#111; } /* sobre la tarjeta clara el ámbar no se distingue (Abraham, Android) */
 /* Ahorro de la caja frente a las piezas sueltas: tarjeta clara y hoja de detalle oscura */

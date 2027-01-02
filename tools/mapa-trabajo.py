@@ -45,6 +45,8 @@ import re
 import json
 import os
 import subprocess
+import threading
+from concurrent.futures import ThreadPoolExecutor
 import sys
 from datetime import datetime, timezone, timedelta
 
@@ -99,11 +101,16 @@ RELLENO_ESTADO = {
 }
 
 
+YA_LEIDO = {}
+
+
 def sql(consulta: str):
     """Lee produccion. Decodifica UTF-8 explicitamente: en Windows, subprocess
     con text=True usa la pagina de codigos del sistema y deja «dueño» como
     «dueÃ±o» -ya casi llego asi una funcion a produccion el 21 nov 2026-."""
-    # EL NOMBRE LLEVA EL PID, Y NO ES COSMETICO. Era fijo, y el 29 nov 2026 dos
+    if consulta in YA_LEIDO:
+        return YA_LEIDO[consulta]
+    # EL NOMBRE LLEVA EL PID (y el hilo, desde el 1 ene 2027), Y NO ES COSMETICO. Era fijo, y el 29 nov 2026 dos
     # sesiones de Claude Code corrieron esto A LA VEZ sobre el mismo checkout:
     # una escribia su consulta, la otra la pisaba, y cada CLI ejecutaba la
     # consulta de la otra. Reventó de tres formas distintas en tres corridas
@@ -112,7 +119,7 @@ def sql(consulta: str):
     # devuelto filas plausibles y el mapa habria MENTIDO EN SILENCIO, que es
     # justo lo que este archivo existe para impedir.
     ruta = os.path.join(os.environ.get('TEMP', '/tmp'),
-                        '_mapa_trabajo_%d.sql' % os.getpid())
+                        '_mapa_trabajo_%d_%d.sql' % (os.getpid(), threading.get_ident()))
     io.open(ruta, 'w', encoding='utf-8', newline='\n').write(consulta)
     salida = subprocess.run(
         ['supabase', 'db', 'query', '--linked', '--project-ref', REF, '-f', ruta],
@@ -198,6 +205,16 @@ def medir():
                  where table_schema='public' and table_type='BASE TABLE';
     """)
     return hay, [(f['q'], f['v']) for f in cifras]
+
+
+def leer_juntas(datos):
+    """Lanza de seis en seis las consultas que declaran las piezas. Una tras otra pasaban de dos minutos (1 ene 2027).
+    Solo adelanta la lectura: quien decide sigue siendo cada `medir_*`, y una que falle se guarda vacia, igual que antes."""
+    consultas = {it[k] for f in datos['frentes'] for it in f['items']
+                 for k in ('sigue_hecho', 'sigue_pendiente', 'uso') if it.get(k)}
+    with ThreadPoolExecutor(6) as hilos:
+        for c, filas in zip(consultas, hilos.map(sql, consultas)):
+            YA_LEIDO[c] = filas
 
 
 def medir_pendientes(datos):
@@ -416,6 +433,7 @@ def escribir(ws, fila, valores, relleno=None, fuente=None, wrap=()):
 def main():
     datos = json.load(io.open(FUENTE, encoding='utf-8'))
     hay, cifras = medir()
+    leer_juntas(datos)
     pendientes = medir_pendientes(datos)
     usos = medir_uso(datos)
     wb = Workbook()

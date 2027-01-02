@@ -1378,6 +1378,7 @@ function getPrecio(prod) {
 // iguales se separan al primer redondeo, y entonces NINGUN pedido de un
 // producto en promocion podria cerrarse.
 let _promoPorProducto = {};   // id de producto -> { idPromocion, precio }
+let _promoPorCaja = {};       // `${id}-${piezas}` -> { idPromocion, precio (de la caja), pct }
 let _promocionesVivas = [];   // [{ id, nombre, aterriza }] — las que hoy ganan en algún producto
 
 async function cargarPromociones() {
@@ -1395,9 +1396,15 @@ async function cargarPromociones() {
         idPromocion: p.idPromocion, precio: Number(p.precio),
         pct: p.pct == null ? null : Number(p.pct), nombre: p.nombre }; });
     }
+    const mc = {};
+    if (r && r.ok && Array.isArray(r.cajas)) {
+      r.cajas.forEach(p => { mc[`${p.idProducto}-${p.piezas}`] = {
+        idPromocion: p.idPromocion, precio: Number(p.precio), pct: p.pct == null ? null : Number(p.pct) }; });
+    }
     _promoPorProducto = m;
+    _promoPorCaja = mc;
     _promocionesVivas = (r && r.ok && Array.isArray(r.promociones)) ? r.promociones : [];
-  } catch (e) { _promoPorProducto = {}; _promocionesVivas = []; }   // sin promos se vende al precio de lista
+  } catch (e) { _promoPorProducto = {}; _promoPorCaja = {}; _promocionesVivas = []; }   // sin promos se vende al precio de lista
 }
 window.cargarPromociones = cargarPromociones;
 
@@ -1470,9 +1477,11 @@ window.cambiarSabor = function(s) { saborActivo=s; renderTabs(); renderCatalogo(
 function bandaPromociones() {
   const vivas = Array.isArray(_promocionesVivas) ? _promocionesVivas : [];
   if (!vivas.length) return '';
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });   // en UTC, desde las 6 pm ya es mañana
   const lineas = vivas.map(pr => {
-    const cuanto = pr.pct != null ? `−${pr.pct}%` : 'precio especial';
+    const cj = Array.isArray(pr.cajas) ? pr.cajas : [];
+    const enCaja = cj.length ? ' en caja de ' + (cj.length > 1 ? cj.slice(0, -1).join(', ') + ' y ' : '') + cj[cj.length - 1] : '';
+    const cuanto = (pr.pct != null ? `−${pr.pct}%` : 'precio especial') + enCaja;
     let cuando = '';
     if (pr.hasta) {
       const d = new Date(pr.hasta + 'T12:00:00-06:00');
@@ -1572,14 +1581,15 @@ function renderDetalleQty() {
     <div class="u-sel pd-usel" role="group" aria-label="Cómo lo llevas">
       ${[1, ...CAJAS_PIEZAS].map(n => {
         const enC = n === 1 ? qty : ((carrito[`${detalleKey}-c${n}`] || {}).cajas || 0);
-        return `<button type="button" class="u-chip ${n === uPD ? 'sel' : ''}" aria-pressed="${n === uPD}" onclick="setUnidad('${detalleKey}',${n})">${n === 1 ? 'Pieza' : 'Caja ' + n}${enC > 0 ? `<span class="u-x">×${enC}</span>` : ''}</button>`;
+        return `<button type="button" class="u-chip ${n === uPD ? 'sel' : ''}" aria-pressed="${n === uPD}" onclick="setUnidad('${detalleKey}',${n})">${n === 1 ? 'Pieza' : 'Caja ' + n}${n > 1 && promoCaja(p, n) ? '<span class="u-punto" aria-label="en promoción"></span>' : ''}${enC > 0 ? `<span class="u-x">×${enC}</span>` : ''}</button>`;
       }).join('')}
     </div>` : '';
   const linea = total > 0
     ? `<div class="pd-cart-line">✓ Llevas ${total} en tu canasta${enCajas > 0 ? ` (${enCajas} en cajas)` : ''}</div>`
     : `<div class="pd-cart-line pd-cart-empty">Aún no lo agregas</div>`;
   const etiqueta = uPD > 1 ? `Agregar caja de ${uPD} · $${precioCaja(p, uPD)}` : (qty > 0 ? 'Agregar más' : 'Agregar');
-  const ahorroHTML = uPD > 1 ? ahorroCajaHTML(p, uPD, 'pd-ahorro') : '';
+  const promoHTML = uPD > 1 && promoCaja(p, uPD) ? `<div class="u-precio">Caja de ${uPD} piezas · ${precioCajaHTML(p, uPD)}</div>` : '';
+  const ahorroHTML = uPD > 1 ? promoHTML + ahorroCajaHTML(p, uPD, 'pd-ahorro') : '';
   bottom.innerHTML = `
     ${linea}
     ${cajasHTML}
@@ -1719,7 +1729,7 @@ window.renderCatalogo = function() {
   let prods;
   if (saborActivo === '__promo') {
     // Lo que el servidor dice que tiene promocion hoy, no una lista aparte.
-    prods = catalogo.filter(p => _promoPorProducto[String(p.id)]
+    prods = catalogo.filter(p => (_promoPorProducto[String(p.id)] || promoCajaDe(p))
             && (presentacionActiva==='' || (p.presentacion||'').trim()===presentacionActiva));
   } else if (saborActivo === '__bebidas') {
     prods = catalogo.filter(p => (p.categoria || '') === 'bebida');
@@ -1773,7 +1783,9 @@ window.renderCatalogo = function() {
     // une a ambos, estaba equivocado» (24 nov 2026).
     const promoHTML = (descuento > 0 && !agotado)
       ? `<div class="promo-cinta"><span class="promo-badge">Promo</span>`
-        + `<span class="promo-pct">${descuento}%</span></div>` : '';
+        + `<span class="promo-pct">${descuento}%</span></div>`
+      : (!agotado && promoCajaDe(p))
+      ? `<div class="promo-cinta"><span class="promo-badge">Promo</span><span class="promo-pct">Por caja</span></div>` : '';
 
     // Para bebidas mostrar nombre completo, para papas el sabor + presentacion
     const nombreHTML = esBebida
@@ -1795,10 +1807,10 @@ window.renderCatalogo = function() {
       <div class="u-sel" role="group" aria-label="Cómo lo llevas">
         ${[1, ...CAJAS_PIEZAS].map(n => {
           const enC = n === 1 ? qty : ((carrito[`${key}-c${n}`] || {}).cajas || 0);
-          return `<button type="button" class="u-chip ${n === u ? 'sel' : ''}" aria-pressed="${n === u}" onclick="setUnidad('${key}',${n})">${n === 1 ? 'Pieza' : 'Caja ' + n}${enC > 0 ? `<span class="u-x">×${enC}</span>` : ''}</button>`;
+          return `<button type="button" class="u-chip ${n === u ? 'sel' : ''}" aria-pressed="${n === u}" onclick="setUnidad('${key}',${n})">${n === 1 ? 'Pieza' : 'Caja ' + n}${n > 1 && promoCaja(p, n) ? '<span class="u-punto" aria-label="en promoción"></span>' : ''}${enC > 0 ? `<span class="u-x">×${enC}</span>` : ''}</button>`;
         }).join('')}
       </div>
-      ${u > 1 ? `<div class="u-precio">Caja de ${u} piezas · <b>$${precioCaja(p, u)}</b></div>${ahorroCajaHTML(p, u, 'u-ahorro')}` : ''}` : '';
+      ${u > 1 ? `<div class="u-precio">Caja de ${u} piezas · ${precioCajaHTML(p, u)}</div>${ahorroCajaHTML(p, u, 'u-ahorro')}` : ''}` : '';
     const ctrlHTML = agotado ? `
       <div style="margin-top:6px;font-size:0.74rem;color:var(--suave2);font-weight:600;text-align:center;padding:6px;background:var(--gris);border-radius:6px;">No disponible</div>
     ` : `
@@ -1867,14 +1879,49 @@ function ahorroCajaHTML(prod, n, clase) {
 // Precio de una caja de n piezas: el propio del producto (productos.precio_caja_n)
 // o, si no lo tiene, piezas × precio del canal. Es el mismo cálculo que hace
 // crear_pedido en el servidor; si difieren, el pedido vuelve con precio_cambiado.
+// Compiten tres precios y gana el mas bajo: la caja, la promocion por pieza × n y la promocion por caja. Hasta el
+// 1 ene 2027 aqui faltaba el segundo: con una promocion por pieza mas barata que la caja, la app enseñaba el precio
+// de caja, el servidor cobraba la promocion y NINGUN pedido por caja de ese producto podia cerrarse.
 function precioCaja(prod, n) {
   const propio = Number(prod['precio_caja_' + n]) || 0;
-  if (propio > 0) return propio;
-  return getPrecioConDescuento(prod).precio * n;
+  let r = propio > 0 ? propio : getPrecioConDescuento(prod).precio * n;
+  const pz = _promoPorProducto[String(prod.id)];
+  if (propio > 0 && pz && pz.precio > 0 && pz.precio < Math.round(propio / n * 100) / 100) r = Math.round(pz.precio * n * 100) / 100;
+  const pc = _promoPorCaja[`${prod.id}-${n}`];
+  if (pc && pc.precio > 0 && pc.precio < r) r = pc.precio;
+  return r;
+}
+// La promocion de ESA caja, solo si es la que de verdad gana.
+function promoCaja(prod, n) {
+  const pc = _promoPorCaja[`${prod.id}-${n}`];
+  const propio = Number(prod['precio_caja_' + n]) || 0;
+  return pc && pc.precio < propio && precioCaja(prod, n) === pc.precio ? pc : null;
+}
+function promoCajaDe(prod) {
+  return esCanalCaja() && presentacionConCaja(prod.presentacion) && CAJAS_PIEZAS.some(n => promoCaja(prod, n));
+}
+function precioCajaHTML(prod, n) {
+  const pc = promoCaja(prod, n);
+  if (!pc) return `<b>$${precioCaja(prod, n)}</b>`;
+  return `<s>$${prod['precio_caja_' + n]}</s> <b>$${pc.precio}</b>` + (pc.pct != null ? ` <span class="u-promo">−${pc.pct}%</span>` : '');
 }
 // Importe de una línea del carrito: granel por monto, caja por cajas × precio de
 // caja, pieza por piezas × precio. Las líneas guardadas antes de hoy no traen
 // precioCaja: se recompone con piezas × precio.
+// Cada linea guarda el precio del momento en que se agrego. Si despues empieza, vence o se agota una promocion, el
+// servidor rechaza el pedido, y hasta el 1 ene 2027 el carrito se quedaba con el precio viejo: habia que quitar el
+// producto y volver a ponerlo para poder comprar. Aqui se vuelven a pedir los precios y se ponen en las lineas.
+async function repreciarCarrito() {
+  await Promise.all([refrescarCatalogoEnBackground_(), cargarPromociones()]);
+  Object.values(carrito).forEach(i => {
+    if (i.canje || i.tipoVenta !== 'Por Pieza') return;
+    const prod = catalogo.find(p => String(p.id) === String(i.idProducto));
+    if (!prod) return;
+    Object.assign(i, getPrecioConDescuento(prod));
+    if (i.caja) i.precioCaja = precioCaja(prod, i.caja);
+  });
+  actualizarBadge(); renderCatalogo(); renderDrawer();
+}
 function subLinea(i) {
   if (i.tipoVenta === 'A granel') return i.monto;
   if (i.caja) return (i.cajas || 0) * (i.precioCaja || i.precio * i.caja);
@@ -4220,11 +4267,12 @@ Sampling, Consumo, Demo, Regalo o Merma.`
     var _msg = (rp && rp.mensaje) || '';
 
     if (_err === 'precio_cambiado') {
+      await repreciarCarrito();
       await avisar({
         titulo: 'El precio cambió mientras armabas tu pedido',
         cuerpo: 'Tu total: $' + Number(rp.totalEnviado || 0).toLocaleString('es-MX') + SALTO +
                 'Total correcto: $' + Number(rp.totalCorrecto || 0).toLocaleString('es-MX') + SALTO + SALTO +
-                'Revisa tu carrito y confirma de nuevo.',
+                'Ya actualizamos tu carrito. Revísalo y confirma de nuevo.',
         boton: 'Revisar mi carrito'
       });
     } else if (_err === 'sesion_requerida') {
@@ -6877,6 +6925,10 @@ window.mostrarInstruccionesInstalar = function() {
       var info = _promocionesVivas.filter(function (p) { return Number(p.id) === idp; })[0];
       var cubiertos = Object.keys(_promoPorProducto)
         .filter(function (k) { return Number(_promoPorProducto[k].idPromocion) === idp; });
+      Object.keys(_promoPorCaja).forEach(function (k) {   // y las que aplican por caja: «id-piezas»
+        var id = k.split('-')[0];
+        if (Number(_promoPorCaja[k].idPromocion) === idp && cubiertos.indexOf(id) < 0) cubiertos.push(id);
+      });
       irAInicioLuego(function () {
         if (!info || !cubiertos.length) return;   // al catalogo, sin filtro
         if (info.aterriza === 'producto' && cubiertos.length === 1 && window.verProducto) {
